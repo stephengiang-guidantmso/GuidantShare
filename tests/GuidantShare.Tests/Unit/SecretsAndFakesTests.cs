@@ -88,6 +88,29 @@ public class ShareFileServiceTests
     }
 
     [Fact]
+    public async Task Download_streams_the_file_bytes_with_its_name_and_a_missing_file_is_null()
+    {
+        var (sf, http, _) = Make(); await sf.SaveAppSettingsAsync("test", "cid", "secret", null); await sf.ConnectWithCodeAsync("good-code", "a@b.c");
+        http.AddFolder("fodl00000001", "Inbox"); var data = new byte[] { 1, 2, 3, 4, 5 }; http.AddFile("fodl00000001", "claims 1.csv", data);
+        var id = (await sf.ListChildrenAsync("fodl00000001")).Single().Id;
+
+        using (var dl = await sf.OpenDownloadAsync(id))
+        {
+            Assert.NotNull(dl); Assert.Equal("claims 1.csv", dl!.Name); Assert.Equal(5, dl.Length);
+            using var ms = new MemoryStream(); await dl.Content.CopyToAsync(ms); Assert.Equal(data, ms.ToArray());
+        }
+        Assert.Contains(http.Requests, r => r == $"GET /sf/v3/Items({id})/Download");
+        Assert.Null(await sf.OpenDownloadAsync("fi0000000none"));
+    }
+
+    [Fact]
+    public async Task Download_before_connecting_says_so()
+    {
+        var (sf, _, _) = Make();
+        await Assert.ThrowsAsync<ShareFileNotConnectedException>(() => sf.OpenDownloadAsync("fi1"));
+    }
+
+    [Fact]
     public async Task Web_link_opens_the_folder_in_the_sharefile_web_app()
     {
         var (sf, _, _) = Make(); await sf.SaveAppSettingsAsync("Acme", "cid", "secret", null);

@@ -136,7 +136,8 @@ public class ShareFileService : IShareFileService
         finally { _lock.Release(); }
     }
 
-    private async Task<HttpResponseMessage> SendAsync(Func<string, HttpRequestMessage> build, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendAsync(Func<string, HttpRequestMessage> build, CancellationToken ct,
+        HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
     {
         for (var attempt = 0; ; attempt++)
         {
@@ -144,7 +145,7 @@ public class ShareFileService : IShareFileService
             var req = build(Api(sub));
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             HttpResponseMessage resp;
-            try { resp = await _http.SendAsync(req, ct); }
+            try { resp = await _http.SendAsync(req, completion, ct); }
             catch (HttpRequestException) when (attempt < 3) { await Task.Delay(Backoff(attempt), ct); continue; }
             if (resp.StatusCode == HttpStatusCode.Unauthorized && attempt == 0)
             {
@@ -243,6 +244,24 @@ public class ShareFileService : IShareFileService
         return items.Where(i => !i.IsFolder && i.Name.Equals(fileName, StringComparison.OrdinalIgnoreCase))
                     .OrderByDescending(i => i.Modified).FirstOrDefault()
                ?? throw new InvalidOperationException("Upload finished but the file was not found in the folder.");
+    }
+
+    public async Task<SfDownload?> OpenDownloadAsync(string fileId, CancellationToken ct = default)
+    {
+        // Headers only: the body is streamed to the caller, never held in memory (and the 10 minute timeout stops once headers arrive).
+        // ShareFile answers with a redirect to a signed address, which HttpClient follows.
+        var resp = await SendAsync(api => new HttpRequestMessage(HttpMethod.Get, $"{api}/Items({fileId})/Download"), ct, HttpCompletionOption.ResponseHeadersRead);
+        try
+        {
+            if (resp.StatusCode == HttpStatusCode.NotFound) { resp.Dispose(); return null; }
+            if (!resp.IsSuccessStatusCode)
+                throw new HttpRequestException($"ShareFile refused the download ({(int)resp.StatusCode}).", null, resp.StatusCode);
+            var cd = resp.Content.Headers.ContentDisposition;
+            var name = (cd?.FileNameStar ?? cd?.FileName)?.Trim('"');
+            var stream = await resp.Content.ReadAsStreamAsync(ct);
+            return new SfDownload(stream, string.IsNullOrWhiteSpace(name) ? fileId : name, resp.Content.Headers.ContentLength, resp);
+        }
+        catch { resp.Dispose(); throw; }
     }
 
     /// <summary>Web-app link. ShareFile's web UI opens folders by id; files are opened via their containing folder.</summary>

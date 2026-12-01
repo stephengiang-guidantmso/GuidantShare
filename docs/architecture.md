@@ -54,6 +54,13 @@ FileSync's `GET /api/catalog` returns the plans and folders built from its enabl
 4. `ShareFileService` fetches the children (cached for 30 seconds per folder, `refresh=true` bypasses the cache), using a short-lived access token it refreshes from the stored refresh token.
 5. The API returns files (sorted newest first, paged) and subfolders, plus a link to open the folder in ShareFile.
 
+### Download flow
+
+1. The browser follows a file's link: `GET /api/plans/{planKey}/folders/{folderKey}/files/{fileId}/download` (optional `folder` for a subfolder).
+2. The API checks the folder exists and the `folder` is allowed (same rule as listing). The file id must appear in that folder's listing (refreshed once if the cached copy is old); an id from anywhere else is a 404.
+3. `ShareFileService` asks ShareFile for the file (`Items(id)/Download`, headers first) and the API copies the bytes to the browser as they arrive. Nothing is stored or held in memory, and ShareFile credentials never reach the browser.
+4. Each download is written to the application log (user, plan, folder, file, size). Downloads are rate limited per user, and responses are `Cache-Control: no-store`.
+
 ### Upload flow
 
 1. The browser sends a multipart POST to `/api/plans/{planKey}/folders/{folderKey}/uploads` with the CSRF header.

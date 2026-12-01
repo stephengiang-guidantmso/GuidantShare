@@ -15,10 +15,10 @@ The home page shows one card per health plan, in a fixed order. Click a card to 
 
 ## Opening a plan
 
-A plan page offers **Download** and **Upload**.
+A plan page has two big cards, each with its action in small text underneath:
 
-- **Download** shows files that arrived from the partner.
-- **Upload** is for files you want sent to the partner. If a plan has no upload folder the button is disabled.
+- **Files received from *plan*** (Download) shows files that arrived from the partner.
+- **Send files to *plan*** (Upload) is for files you want sent to the partner. If a plan has no upload folder the card is disabled.
 
 If a plan has several folders (for example *Main*, *Quality*, *FromCCHP*, or separate numbered folders), you choose one first. Folders that several accounts share appear only once.
 
@@ -29,7 +29,8 @@ If a plan has several folders (for example *Main*, *Quality*, *FromCCHP*, or sep
 - **Search** filters both files and subfolders by name.
 - Use the page controls to move through long lists.
 - **Refresh** reloads the folder. Listings are cached for about 30 seconds.
-- **Open in ShareFile** opens the current folder in ShareFile's own web app, where you can download files.
+- **Click a file name** to download it. The file comes through this site, so you do not need a ShareFile account. This works in upload folders too.
+- **Open in ShareFile** opens the current folder in ShareFile's own web app (needs a ShareFile login).
 
 The header of the page shows where the folder lives in ShareFile and which remote location feeds it, so you know what you are looking at.
 

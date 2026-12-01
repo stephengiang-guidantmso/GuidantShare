@@ -19,6 +19,17 @@ public record EmailResult(bool Success, bool Transient, string? Error);
 
 public record SfItem(string Id, string Name, long Size, DateTime? Modified, bool IsFolder);
 
+/// <summary>A file being downloaded from ShareFile. Read <see cref="Content"/> to the end, then dispose (that releases the connection).</summary>
+public sealed class SfDownload : IDisposable
+{
+    private readonly IDisposable? _owner;
+    public SfDownload(Stream content, string name, long? length, IDisposable? owner = null) { Content = content; Name = name; Length = length; _owner = owner; }
+    public Stream Content { get; }
+    public string Name { get; }
+    public long? Length { get; }
+    public void Dispose() { Content.Dispose(); _owner?.Dispose(); }
+}
+
 public record ShareFileStatus(bool Configured, bool Connected, string? Subdomain, string? ConnectedBy,
     DateTime? ConnectedUtc, string? Error, string? RedirectUri, string? ClientId = null);
 
@@ -34,6 +45,8 @@ public interface IShareFileService
     Task<SfItem?> GetItemAsync(string id, CancellationToken ct = default);
     Task<SfItem> UploadAsync(string folderId, string fileName, Stream content, long length, bool overwrite, CancellationToken ct = default);
     Task<string> GetWebLinkAsync(string itemId, CancellationToken ct = default);
+    /// <summary>Starts streaming a file's bytes. Null when ShareFile has no such file.</summary>
+    Task<SfDownload?> OpenDownloadAsync(string fileId, CancellationToken ct = default);
 }
 
 public class ShareFileNotConnectedException : Exception

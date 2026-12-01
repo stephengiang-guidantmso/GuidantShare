@@ -88,6 +88,10 @@ Files response:
 }
 ```
 
+#### `GET /api/plans/{planKey}/folders/{folderKey}/files/{fileId}/download`
+
+Streams one file (`application/octet-stream`, `Content-Disposition: attachment`). `fileId` must be listed in the folder; add `?folder=<id>` for a file in a subfolder. Works in download and upload folders. Errors are JSON: 404 the file is not in the folder, 503 `code: "disconnected"`, 502 ShareFile unreachable, 429 rate limit.
+
 #### Status codes you may see
 
 | Code | Meaning |

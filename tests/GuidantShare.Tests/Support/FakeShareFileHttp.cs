@@ -80,6 +80,13 @@ public class FakeShareFileHttp : HttpMessageHandler
         if (tail == "" && req.Method == HttpMethod.Get) return Json(HttpStatusCode.OK, Item(node));
         if (tail == "/Children" && req.Method == HttpMethod.Get)
             return Json(HttpStatusCode.OK, new { value = _kids[itemId].Select(i => Item(_nodes[i])).ToList() });
+        if (tail == "/Download" && req.Method == HttpMethod.Get && !node.IsFolder)
+        {
+            var r = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(node.Data ?? Array.Empty<byte>()) };
+            r.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+            r.Content.Headers.ContentDisposition = new System.Net.Http.Headers.ContentDispositionHeaderValue("attachment") { FileName = "\"" + node.Name + "\"" };
+            return r;
+        }
         if (tail == "/Upload" && req.Method == HttpMethod.Post)
         {
             LastUploadName = System.Web.HttpUtility.ParseQueryString(url.Query)["fileName"];

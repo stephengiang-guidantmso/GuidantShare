@@ -82,6 +82,8 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy("upload", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.User.Identity?.Name ?? "x",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy("download", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.User.Identity?.Name ?? "x",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
     // FileSync screens poll (logs, transfers, portal code), so this is generous; it still caps a runaway page or stolen session
     o.AddPolicy("proxy", ctx => RateLimitPartition.GetFixedWindowLimiter(ctx.User.Identity?.Name ?? "x",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));

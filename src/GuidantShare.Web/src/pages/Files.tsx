@@ -94,7 +94,7 @@ export default function Files() {
       {trail.length > 0 && <p className="crumbs"><button className="link" onClick={() => { setTrail([]); setPage(1) }}>{data.label}</button>{trail.map((t, i) => <span key={t.id}> / <button className="link" onClick={() => { setTrail(trail.slice(0, i + 1)); setPage(1) }}>{t.name}</button></span>)}</p>}
       {err && <p className="error">{err}</p>}
       <table><thead><tr><th>Name</th><th>Size</th><th>Modified</th></tr></thead>
-        <tbody>{data.folders?.map((f: any) => <tr key={f.id}><td colSpan={3}>📁 <button className="link" onClick={() => { setTrail([...trail, { id: f.id, name: f.name }]); setPage(1) }}>{f.name}</button></td></tr>)}{data.items.map((i: any) => <tr key={i.id}><td>{i.name}</td><td>{fmtSize(i.size)}</td><td>{fmtDate(i.modifiedUtc)}</td></tr>)}
+        <tbody>{data.folders?.map((f: any) => <tr key={f.id}><td colSpan={3}>📁 <button className="link" onClick={() => { setTrail([...trail, { id: f.id, name: f.name }]); setPage(1) }}>{f.name}</button></td></tr>)}{data.items.map((i: any) => <tr key={i.id}><td><a href={`${base}/files/${encodeURIComponent(i.id)}/download${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`}>{i.name}</a></td><td>{fmtSize(i.size)}</td><td>{fmtDate(i.modifiedUtc)}</td></tr>)}
           {data.items.length === 0 && !data.folders?.length && <tr><td colSpan={3} className="muted">No files found.</td></tr>}</tbody></table>
       <div className="row"><button disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page} of {pages} · {data.total} files</span><button disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button></div>
     </>

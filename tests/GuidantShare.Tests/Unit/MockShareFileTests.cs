@@ -23,6 +23,19 @@ public class MockShareFileTests
     }
 
     [Fact]
+    public async Task Sample_files_can_be_downloaded_and_unknown_ones_are_null()
+    {
+        var sf = new MockShareFileService();
+        var file = (await sf.ListChildrenAsync("fo-dev-dl")).First(i => !i.IsFolder);
+        using (var dl = await sf.OpenDownloadAsync(file.Id))
+        {
+            Assert.NotNull(dl); Assert.Equal(file.Name, dl!.Name);
+            using var r = new StreamReader(dl.Content); Assert.Contains(file.Name, await r.ReadToEndAsync());
+        }
+        Assert.Null(await sf.OpenDownloadAsync("fi-unknown"));
+    }
+
+    [Fact]
     public async Task Uploads_appear_in_the_listing_and_overwrite_replaces_by_name()
     {
         var sf = new MockShareFileService();

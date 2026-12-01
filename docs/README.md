@@ -34,7 +34,7 @@ GuidantShare gives a small team a simple way to find and send health-plan files.
 
 - Sign in with an invited account.
 - Pick a health plan from the home page.
-- Browse a plan's download folders, including subfolders, search by name and page through files.
+- Browse a plan's download folders, including subfolders, search by name and page through files, and download a file by clicking its name.
 - Upload a file to a plan's upload folder, with a check for duplicate names and an overwrite choice.
 - Open any folder directly in ShareFile.
 
@@ -50,7 +50,7 @@ GuidantShare gives a small team a simple way to find and send health-plan files.
 - It does not store or display partner passwords.
 - It does not offer self-service sign-up.
 - It does not delete anything in ShareFile. Disabling a job only hides its folder in the app.
-- It does not proxy file contents for downloads. Users open files through ShareFile.
+- It does not store files. A download is streamed from ShareFile through the site as it is fetched.
 
 ### Who the "partners" are
 

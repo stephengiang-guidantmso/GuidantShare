@@ -71,6 +71,16 @@ public class MockShareFileService : IShareFileService
         return item;
     }
 
+    public Task<SfDownload?> OpenDownloadAsync(string fileId, CancellationToken ct = default)
+    {
+        Guard();
+        SfItem? item = null;
+        foreach (var list in _children.Values) lock (list) { item = list.FirstOrDefault(i => !i.IsFolder && i.Id == fileId); if (item != null) break; }
+        if (item == null) return Task.FromResult<SfDownload?>(null);
+        var bytes = System.Text.Encoding.UTF8.GetBytes($"Sample content of {item.Name} (mock ShareFile).\n");
+        return Task.FromResult<SfDownload?>(new SfDownload(new MemoryStream(bytes), item.Name, bytes.Length));
+    }
+
     public Task<string> GetWebLinkAsync(string itemId, CancellationToken ct = default) =>
         Task.FromResult($"https://mock.sharefile.example/home/shared/{itemId}");
 }

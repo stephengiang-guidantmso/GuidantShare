@@ -68,6 +68,13 @@ public class FullFlowSystemTests : IDisposable
         var inSub = await user.Get($"/api/plans/caqh/folders/download-caqh/files?folder={sub}&refresh=true");
         Assert.Equal("jan.csv", Assert.Single(inSub.Json.GetProperty("items").EnumerateArray()).GetProperty("name").GetString());
 
+        // ...and downloads a file: the real service fetches the bytes from ShareFile's REST API and passes them on
+        var rosterId = files.Json.GetProperty("items")[0].GetProperty("id").GetString();
+        var dl = await user.Raw($"/api/plans/caqh/folders/download-caqh/files/{rosterId}/download");
+        Assert.Equal(HttpStatusCode.OK, dl.StatusCode); Assert.Equal("id\n1\n", await dl.Content.ReadAsStringAsync());
+        Assert.Contains("roster.csv", dl.Content.Headers.ContentDisposition!.ToString());
+        Assert.Contains(_http.Requests, r => r.EndsWith("/Download"));
+
         // 5. uploads a file: negotiated, bytes posted, audited, then visible and protected against a second upload
         const string up = "/api/plans/caqh/folders/upload-caqh";
         var payload = Encoding.UTF8.GetBytes("claim,amount\n1,100\n");

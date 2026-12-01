@@ -334,6 +334,37 @@ public static class EndpointsExt
             return Results.Ok(new { exists = items.Any(i => !i.IsFolder && i.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) });
         });
 
+        // Streams a file from ShareFile through this server, so users need no ShareFile account. Only files that the folder's own listing
+        // shows can be fetched (the id alone is never trusted). Works in upload folders too.
+        auth.MapGet("/plans/{planKey}/folders/{folderKey}/files/{fileId}/download", async (string planKey, string folderKey, string fileId, string? folder,
+            HttpContext http, IFileSyncClient fs, IShareFileService sf, ClaimsPrincipal me, ILogger<Program> log, CancellationToken ct) =>
+        {
+            var s = await fs.GetCatalogAsync(false, ct);
+            var plan = FindPlan(s, planKey); var f = FindFolder(plan, folderKey);
+            if (plan == null || f == null) return Results.NotFound(new { error = "That folder isn't available." });
+            if (!TryResolveFolder(planKey, f, folder, out var target, out _)) return Results.BadRequest(new { error = "That folder isn't part of this plan." });
+            try
+            {
+                var (items, _) = await ListCached(sf, target, false, ct);
+                var item = items.FirstOrDefault(i => !i.IsFolder && i.Id == fileId);
+                if (item == null)   // the cached listing can be a little old: look again before saying no
+                {
+                    (items, _) = await ListCached(sf, target, true, ct);
+                    item = items.FirstOrDefault(i => !i.IsFolder && i.Id == fileId);
+                }
+                if (item == null) return Results.NotFound(new { error = "That file isn't in this folder any more." });
+                var dl = await sf.OpenDownloadAsync(item.Id, ct);
+                if (dl == null) return Results.NotFound(new { error = "That file isn't in this folder any more." });
+                http.Response.RegisterForDispose(dl);
+                log.LogInformation("Download by {User}: {Plan} / {Folder} / {File} ({Size} bytes)", me.Identity?.Name, plan.Name, f.Label, item.Name, item.Size);
+                http.Response.Headers.CacheControl = "no-store";
+                if (dl.Length is long n) http.Response.ContentLength = n;
+                return Results.Stream(dl.Content, "application/octet-stream", item.Name);
+            }
+            catch (ShareFileNotConnectedException ex) { return Results.Json(new { error = ex.Message, code = "disconnected" }, statusCode: 503); }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException) { return Results.Json(new { error = "ShareFile could not be reached: " + ex.Message }, statusCode: 502); }
+        }).RequireRateLimiting("download");
+
         auth.MapPost("/plans/{planKey}/folders/{folderKey}/uploads", async (string planKey, string folderKey, HttpRequest req, AppDbContext db, IFileSyncClient fs, IShareFileService sf,
             UserManager<AppUser> um, ClaimsPrincipal me, IConfiguration cfg, CancellationToken ct) =>
         {

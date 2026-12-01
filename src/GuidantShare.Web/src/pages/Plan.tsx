@@ -29,11 +29,11 @@ export default function Plan() {
       {!dir ? (
         <div className="grid two">
           {hasDownload
-            ? <Link to={`/plans/${planKey}/download`} className="card big">⬇ Download<small>Files received from {plan.name}</small></Link>
-            : <div className="card big disabled" title="No download available for this plan">⬇ Download<small>No download available for this plan</small></div>}
+            ? <Link to={`/plans/${planKey}/download`} className="card big">⬇ Files received from {plan.name}<small>Download</small></Link>
+            : <div className="card big disabled" title="No download available for this plan">⬇ Files received from {plan.name}<small>Nothing to download for this plan</small></div>}
           {hasUpload
-            ? <Link to={`/plans/${planKey}/upload`} className="card big">⬆ Upload<small>Send files to {plan.name}</small></Link>
-            : <div className="card big disabled" title="No upload available for this plan">⬆ Upload<small>No upload available for this plan</small></div>}
+            ? <Link to={`/plans/${planKey}/upload`} className="card big">⬆ Send files to {plan.name}<small>Upload</small></Link>
+            : <div className="card big disabled" title="No upload available for this plan">⬆ Send files to {plan.name}<small>Nothing to upload for this plan</small></div>}
         </div>
       ) : (
         <>

@@ -130,6 +130,7 @@ No web host. Fast and exact.
 The real application hosted in-process with `WebApplicationFactory`: real routing, authentication, roles, CSRF and a real SQLite database. **ShareFile is replaced by an in-memory fake** (`FakeShareFile`) and email is captured.
 
 - **Auth:** protected routes, sign-in, role checks, CSRF, invite lifecycle (single use, password rules, duplicates), deactivation.
+- **Download:** bytes and name, a subfolder file, an id from another folder refused, upload folders allowed, signed out refused, plan removed, 503 when ShareFile is disconnected, 502 on an outage.
 - **FileSync proxy:** 401/403/allowed, refused calls never reach FileSync, CSRF, audit rows for changes only, body and downloads pass through, 502 when FileSync is down.
 - **Users:** admin sets a password, removes a user (not themselves), history is kept.
 - **Browse:** plans and flags from the FileSync catalog, folders listed once, listing order and sizes, subfolders at any depth (including the parent-folder case), folders outside the plan folder, search, paging, disconnected (503), ShareFile outage (502), FileSync down (stale list) and never-loaded (503).
@@ -235,6 +236,7 @@ cd src/GuidantShare.Web && npm run build && npm run lint
 2. **Normal user.** Health Plans shows **Aetna, Champion, Clever Care**, one card each (no "Hidden Plan"). Open Clever Care: **Download** has *Main*; **Upload** lists **278** and **UM** once each, not twice. No FileSync, Users or Settings buttons. Typing `/admin/users` or `/admin/filesync` sends you home. With the user's cookie, `/api/filesync/workflows` returns `403`.
 3. **Upload.** Upload a file to Clever Care → Upload → 278: it appears in the list. A second upload of the same name asks to overwrite. Dropping files on a Download folder is not offered. An empty file is refused.
 4. **Subfolders.** Open the *Archive* subfolder of a download folder, go back through the breadcrumb.
+   **Download.** Click a file name in a download folder: the browser saves it (mock mode serves a short text). File names in upload folders are links too.
 5. **Admin: Users.** Invite someone, accept the invite as them, deactivate and reactivate, **Change password** (the old password stops working), **Remove**. You cannot remove, demote or deactivate yourself.
 6. **Admin: Settings.** Only the ShareFile connection (no health-plan section). In mock mode it shows connected.
 7. **Admin: FileSync.** The jobs list loads. Edit a job: **Website Health Plan** and **Website Folder Name** are there, and the password field never shows a saved password (placeholder says one is saved). Change "Aetna" to a new plan name, save, reload Health Plans within a minute: it regroups. Create a second job with the same plan and folder name: still one folder. Disable a job: it disappears for users. Run, cancel and retry a mock job; the transfer ledger, logs, retry queue, SFTP explorer and Verify Sync (including the CSV link) work. The FileSync light/dark toggle only changes that page.

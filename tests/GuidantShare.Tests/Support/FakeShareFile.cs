@@ -10,6 +10,9 @@ public class FakeShareFile : IShareFileService
     public bool Disconnected { get; set; }
     public bool FailUploads { get; set; }
     public Exception? ListError { get; set; }
+    public Exception? DownloadError { get; set; }
+    public Dictionary<string, byte[]> Bytes { get; } = new();   // file id -> content served by downloads
+    public List<string> Downloads { get; } = new();
     public List<(string FolderId, string Name, byte[] Bytes, bool Overwrite)> Uploads { get; } = new();
     public List<string> Lookups { get; } = new();
 
@@ -61,6 +64,15 @@ public class FakeShareFile : IShareFileService
         Uploads.Add((folderId, fileName, ms.ToArray(), overwrite));
         _children[folderId].RemoveAll(i => !i.IsFolder && i.Name.Equals(fileName, StringComparison.OrdinalIgnoreCase));
         return AddFile(folderId, fileName, length);
+    }
+
+    public Task<SfDownload?> OpenDownloadAsync(string fileId, CancellationToken ct = default)
+    {
+        Guard(); if (DownloadError != null) throw DownloadError;
+        if (!_items.TryGetValue(fileId, out var item) || item.IsFolder) return Task.FromResult<SfDownload?>(null);
+        Downloads.Add(fileId);
+        var bytes = Bytes.TryGetValue(fileId, out var b) ? b : System.Text.Encoding.UTF8.GetBytes("content of " + item.Name);
+        return Task.FromResult<SfDownload?>(new SfDownload(new MemoryStream(bytes), item.Name, bytes.Length));
     }
 
     public Task<string> GetWebLinkAsync(string itemId, CancellationToken ct = default) => Task.FromResult(LinkFor(itemId));
