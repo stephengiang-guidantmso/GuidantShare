@@ -106,7 +106,7 @@ public class ShareFileServiceTests
     [Fact]
     public async Task Download_before_connecting_says_so()
     {
-        var (sf, _, _) = Make();
+        var (sf, _, _) = Make(); await sf.SaveAppSettingsAsync("test", "cid", "secret", null);
         await Assert.ThrowsAsync<ShareFileNotConnectedException>(() => sf.OpenDownloadAsync("fi1"));
     }
 
