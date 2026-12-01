@@ -55,6 +55,8 @@ The same screens as FileSync's own dashboard (jobs, transfer ledger, retry queue
 - Each job has **Website Health Plan** and **Website Folder Name** fields. They decide where the job appears for users. See [Plans and folders](admin-guide.md#plans-and-folders).
 - A yellow warning lists jobs that are labelled wrongly (no plan, no ShareFile folder, or ShareFile folders that disagree inside one website folder).
 
+In a job's **Sync Options**, **Check permissions** shows what the login can do in the partner's folder (Read, Write, Delete markers); it also runs on Test Connection and Save. If **Delete from target** is on but delete is not allowed or cannot be confirmed, the save is stopped with a warning until you untick it, and the delete options stay greyed out. **Upload under a temporary name, then rename** can be turned off for partner drop-boxes that collect files the moment they appear. Details: FileSync's operations guide, problems 7, 8a and 8b.
+
 Saved partner passwords are never shown here. Leave the password blank to keep the saved one, or type a new one to replace it. Every change you make on this page is recorded (who, which call, result).
 
 ### What admins never see

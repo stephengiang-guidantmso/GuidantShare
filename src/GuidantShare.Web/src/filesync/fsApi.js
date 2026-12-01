@@ -54,6 +54,17 @@ export async function verifySftpConnection(sftpConfig, workflowId = null, endpoi
   return data;
 }
 
+// What the job's login can do in its remote folder: read, and with probe=true also write and delete
+// (FileSync creates and removes one tiny test file, so this only runs when the user asks for it)
+export async function checkFolderAccess(sftpConfig, workflowId, endpointType, path, probe) {
+  const params = new URLSearchParams({ endpointType, path: path || '/', probe: String(Boolean(probe)) });
+  if (workflowId) params.set('workflowId', workflowId);
+  const res = await call(`/sftp/access?${params}`, { method: 'POST', body: sftpConfig });
+  const data = await readJson(res);
+  if (!res.ok) throw new Error(errText(data) || `Permission check failed (Status: ${res.status})`);
+  return data;
+}
+
 export async function createWorkflow(workflowData) {
   const res = await call('/workflows', { method: 'POST', body: workflowData });
   if (!res.ok) {
@@ -85,6 +96,7 @@ export async function triggerWorkflowRun(workflowId, mode = 'Live') {
 
 export async function toggleWorkflow(workflowId) {
   const res = await call(`/workflows/${encodeURIComponent(workflowId)}/toggle`, { method: 'POST' });
+  if (!res.ok) throw new Error(errText(await readJson(res)) || `Could not pause/resume the job (${res.status})`);
   return res.json();
 }
 

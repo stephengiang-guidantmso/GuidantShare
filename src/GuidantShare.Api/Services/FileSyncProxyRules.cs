@@ -23,6 +23,7 @@ public static class FileSyncProxyRules
         ("GET", R($"verifications/{Id}")),
         ("GET", R($"verifications/{Id}/csv")),
         ("POST", R("sftp/verify")),
+        ("POST", R("sftp/access")),
         ("GET", R("runs")),
         ("GET", R("transfers")),
         ("GET", R("transfers/count")),

@@ -55,17 +55,6 @@ export default function FileSyncPage() {
   const [observeWorkflow, setObserveWorkflow] = useState(null);
   const [editingJob, setEditingJob] = useState(null);
   const [isCreatingJob, setIsCreatingJob] = useState(false);
-  // Light or dark, only for this page; remembered in this browser
-  const [theme, setTheme] = useState(() => {
-    try { return localStorage.getItem('fs-theme') || 'light'; } catch { return 'light'; }
-  });
-  const toggleTheme = () => {
-    setTheme(prev => {
-      const next = prev === 'dark' ? 'light' : 'dark';
-      try { localStorage.setItem('fs-theme', next); } catch { /* private window: not remembered */ }
-      return next;
-    });
-  };
   // Jobs whose Plan / Folder name leave them off the website, or whose ShareFile folders disagree
   const [catalogIssues, setCatalogIssues] = useState([]);
 
@@ -107,9 +96,17 @@ export default function FileSyncPage() {
     await loadData();
   };
 
+  // Pause/resume shows at once; the server's answer and a refresh follow in the background (a failure puts it back)
   const handleToggleWorkflow = async (wfId) => {
-    await toggleWorkflow(wfId);
-    await loadData();
+    const flip = () => setWorkflows(ws => ws.map(w => w.workflowId === wfId ? { ...w, isEnabled: !w.isEnabled } : w));
+    flip();
+    try {
+      await toggleWorkflow(wfId);
+    } catch (err) {
+      flip();
+      console.error('Could not pause/resume the job:', err);
+    }
+    loadData();
   };
 
   const handleRetryTransfer = async (transferId) => {
@@ -171,7 +168,7 @@ export default function FileSyncPage() {
   const activeCount = (workflows || []).filter(w => w.isEnabled).length;
 
   return (
-    <div className={`fs-root ${theme === 'dark' ? 'dark' : ''}`} data-theme={theme}>
+    <div className="fs-root" data-theme="light">
       <div className="container" id="app-root">
       <nav className="top-nav" id="top-navbar" style={{ justifyContent: 'space-between' }}>
         <div className="nav-actions" id="nav-actions">
@@ -185,9 +182,6 @@ export default function FileSyncPage() {
         <div className="nav-actions">
           <span className="audit-time">{health?.timestampUtc ? `FileSync reachable · ${new Date(health.timestampUtc).toLocaleTimeString()}` : 'FileSync not reachable'}</span>
           <button className="nav-btn" onClick={() => loadData()} title="Reload now">Refresh</button>
-          <button className="nav-btn" onClick={toggleTheme} aria-label="Toggle theme" title="Toggle light/dark">
-            <img src="/day-and-night.svg" alt="" className="theme-icon" />
-          </button>
         </div>
       </nav>
 

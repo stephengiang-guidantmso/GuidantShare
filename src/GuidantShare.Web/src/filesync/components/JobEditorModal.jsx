@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { verifySftpConnection } from '../fsApi';
+import { verifySftpConnection, checkFolderAccess } from '../fsApi';
 import { ENDPOINT_TYPES, isPortal as isPortalType } from '../endpointTypes';
 import { overlayCloseProps } from './overlayClose';
 import { useConfirmClick } from './confirmClick';
@@ -13,6 +13,22 @@ const inputStyle = {
   color: 'var(--text-main)',
   fontSize: '0.88rem'
 };
+
+// One permission marker: green tick, red cross, amber question mark (could not be decided) or grey dash (not tested)
+function AccessPill({ label, value }) {
+  const look = value === true
+    ? { sign: '✓', color: 'var(--green-text)', bg: 'rgba(34, 197, 94, 0.12)', border: 'rgba(34, 197, 94, 0.3)', tip: `${label}: allowed` }
+    : value === false
+      ? { sign: '✗', color: 'var(--red-text)', bg: 'var(--red-bg)', border: 'var(--red-border)', tip: `${label}: refused by the server` }
+      : value === null
+        ? { sign: '?', color: 'var(--yellow-text)', bg: 'var(--yellow-bg)', border: 'var(--yellow-border)', tip: `${label}: could not be confirmed` }
+        : { sign: '–', color: 'var(--text-muted)', bg: 'var(--gray-bg)', border: 'var(--card-border)', tip: `${label}: not tested` };
+  return (
+    <span title={look.tip} style={{ padding: '2px 10px', borderRadius: '999px', fontWeight: 600, color: look.color, background: look.bg, border: `1px solid ${look.border}` }}>
+      {label} {look.sign}
+    </span>
+  );
+}
 
 export default function JobEditorModal({ workflow, onClose, onSave, onDelete }) {
   const isEditing = Boolean(workflow && workflow.workflowId);
@@ -37,6 +53,7 @@ export default function JobEditorModal({ workflow, onClose, onSave, onDelete }) 
     sftpPassword: '',
     enableMirrorPurge: true,
     checkDeleteProbe: true,
+    atomicUpload: true,
     existingFoldersOnly: false,
     verifyDestination: null // null = direction default (on for SFTP -> ShareFile, off for ShareFile -> SFTP)
   });
@@ -48,6 +65,11 @@ export default function JobEditorModal({ workflow, onClose, onSave, onDelete }) 
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
+  // What the login can do in the remote folder, once the user has asked for a check (cleared when the connection details change)
+  const [access, setAccess] = useState(null);
+  const [isChecking, setIsChecking] = useState(false);
+  useEffect(() => { setAccess(null); },
+    [formData.sftpHost, formData.sftpPort, formData.sftpUsername, formData.sftpPassword, formData.sftpRemotePath, formData.endpointType, formData.direction]);
 
   const [deleteArmed, confirmDelete] = useConfirmClick();
 
@@ -89,6 +111,7 @@ export default function JobEditorModal({ workflow, onClose, onSave, onDelete }) 
         sftpPassword: '', // never loaded from the server; blank on save keeps the saved password
         enableMirrorPurge: workflow.enableMirrorPurge !== undefined ? Boolean(workflow.enableMirrorPurge) : true,
         checkDeleteProbe: workflow.checkDeleteProbe !== undefined ? Boolean(workflow.checkDeleteProbe) : true,
+        atomicUpload: workflow.atomicUpload !== undefined ? Boolean(workflow.atomicUpload) : true,
         verifyDestination: workflow.verifyDestination ?? null,
         existingFoldersOnly: Boolean(workflow.existingFoldersOnly)
       });
@@ -146,10 +169,19 @@ export default function JobEditorModal({ workflow, onClose, onSave, onDelete }) 
     try {
       const sftpPayload = buildSftpConfigPayload();
       const res = await verifySftpConnection(sftpPayload, isEditing ? workflow.workflowId : null, formData.endpointType);
-      setTestResult({
-        success: true,
-        message: res.message || 'Connection and sign-in succeeded!'
-      });
+      let message = res.message || 'Connection and sign-in succeeded!';
+      let success = true;
+      if (!isPortal) {
+        // Also see what this login can do in the folder (upload jobs: one tiny test file is created and removed)
+        try {
+          const a = await runAccessCheck(isUpload);
+          message += ` ${summarizeAccess(a)}.`;
+          if (deleteSettingBlocked(a)) { success = false; message += ` ${deleteWarning(a)}`; }
+        } catch (accessErr) {
+          message += ` The permission check could not run: ${accessErr.message}`;
+        }
+      }
+      setTestResult({ success, message });
     } catch (err) {
       setTestResult({
         success: false,
@@ -159,6 +191,41 @@ export default function JobEditorModal({ workflow, onClose, onSave, onDelete }) 
       });
     } finally {
       setIsTesting(false);
+    }
+  };
+
+  // Asks FileSync what the login can do in the folder. probed = also write and delete (one tiny test file is created and removed).
+  const runAccessCheck = async (probed) => {
+    const r = await checkFolderAccess(buildSftpConfigPayload(), isEditing ? workflow.workflowId : null, formData.endpointType, formData.sftpRemotePath.trim() || '/', probed);
+    const result = { ...r, probed };
+    setAccess(result);
+    return result;
+  };
+
+  const mark = (v) => (v === true ? '✓' : v === false ? '✗' : v === null ? '?' : '–');
+  const summarizeAccess = (a) => `Read ${mark(a.canRead)}` + (a.probed ? ` · Write ${mark(a.canWrite)} · Delete ${mark(a.canDelete)}` : '');
+
+  // "Delete from target" is on (and in effect) but the check did not show that deleting is allowed
+  const deleteSettingBlocked = (a) =>
+    isUpload && !isPortal && Boolean(formData.enableMirrorPurge) && !formData.existingFoldersOnly
+    && Boolean(a?.checked) && a.probed === true && a.canDelete !== true;
+  const deleteWarning = (a) =>
+    `"Delete from target when deleted from source" is on, but ${a.canDelete === false ? 'the server refuses deletes in this folder' : 'FileSync cannot confirm it may delete in this folder'}. ${a.message} Untick that option in Sync Options to save.`;
+
+  // The Check permissions button
+  const handleCheckAccess = async () => {
+    if (!formData.sftpHost.trim() || !formData.sftpUsername.trim()) {
+      setAccess({ checked: true, failed: true, message: 'Enter the SFTP host and username first.' });
+      return;
+    }
+    setIsChecking(true);
+    setAccess(null);
+    try {
+      await runAccessCheck(formData.direction === 'ShareFileToSftp');
+    } catch (err) {
+      setAccess({ checked: true, failed: true, message: err.message || 'The permission check failed.' });
+    } finally {
+      setIsChecking(false);
     }
   };
 
@@ -190,7 +257,27 @@ export default function JobEditorModal({ workflow, onClose, onSave, onDelete }) 
       return;
     }
 
-    // 2. Build workflow payload
+    // 2. Permission check: a setting that needs delete rights must not be saved where deleting is not allowed.
+    //    Only a "Delete from target" job writes a test file here; otherwise the folder is just listed. A fresh check from
+    //    Test Connection or the Check permissions button is reused instead of running another.
+    if (!isPortal) {
+      const needsDelete = isUpload && Boolean(formData.enableMirrorPurge) && !formData.existingFoldersOnly;
+      try {
+        const reusable = access && access.checked && !access.failed && (access.probed || !needsDelete);
+        const a = reusable ? access : await runAccessCheck(needsDelete);
+        if (deleteSettingBlocked(a)) {
+          setErrorMsg(`Not saved. ${deleteWarning(a)}`);
+          document.getElementById('chk-enable-mirror-purge')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          setIsSaving(false);
+          return;
+        }
+      } catch (accessErr) {
+        // The check itself could not run (the connection test above passed): that is not a "no", so it does not stop the save
+        console.warn('Permission check could not run:', accessErr);
+      }
+    }
+
+    // 3. Build workflow payload
     const payload = {
       name: formData.name.trim(),
       plan: formData.plan.trim(),
@@ -208,6 +295,7 @@ export default function JobEditorModal({ workflow, onClose, onSave, onDelete }) 
       isEnabled: isEditing ? (workflow.isEnabled ?? false) : false,
       enableMirrorPurge: formData.enableMirrorPurge !== undefined ? Boolean(formData.enableMirrorPurge) : true,
       checkDeleteProbe: formData.checkDeleteProbe !== undefined ? Boolean(formData.checkDeleteProbe) : true,
+      atomicUpload: formData.atomicUpload !== false,
       verifyDestination: formData.verifyDestination,
       existingFoldersOnly: isUpload && Boolean(formData.existingFoldersOnly)
     };
@@ -238,6 +326,9 @@ export default function JobEditorModal({ workflow, onClose, onSave, onDelete }) 
   const endpointInfo = ENDPOINT_TYPES[formData.endpointType] || ENDPOINT_TYPES.Sftp;
   const remoteName = isPortal ? endpointInfo.shortName : 'SFTP';
   const remoteServer = isPortal ? `the ${endpointInfo.shortName} portal` : 'the SFTP server';
+  // True once a check showed FileSync cannot delete in this folder (or the server removes test files before they can be deleted)
+  const deleteBlocked = isUpload && !isPortal && Boolean(access?.checked) && Boolean(access?.probed) && !access?.failed && access?.canDelete !== true;
+  const deleteRisk = deleteBlocked && Boolean(formData.enableMirrorPurge) && !formData.existingFoldersOnly;   // on, but not allowed: must be unticked
   const sourceName = isUpload ? 'ShareFile' : remoteServer;
   const targetName = isUpload ? remoteServer : 'ShareFile';
 
@@ -713,34 +804,84 @@ export default function JobEditorModal({ workflow, onClose, onSave, onDelete }) 
             </div>
 
             {/* SYNC OPTIONS: plain-language switches, worded with this job's real source and target */}
-            <div style={{ marginTop: '18px', fontSize: '0.82rem', fontWeight: 700, color: 'var(--primary-blue)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Sync Options
+            <div style={{ marginTop: '18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--primary-blue)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Sync Options
+              </div>
+              {!isPortal && (
+                <button
+                  type="button"
+                  id="btn-check-permissions"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleCheckAccess}
+                  disabled={isChecking || isSaving || isTesting}
+                  style={{ fontSize: '0.75rem', padding: '4px 10px' }}
+                  title={isUpload
+                    ? 'Tries to read the folder, then creates and deletes one tiny empty test file in it'
+                    : 'Tries to list the folder (nothing is written to the server)'}
+                >
+                  {isChecking ? 'Checking…' : 'Check permissions'}
+                </button>
+              )}
             </div>
+
+            {access && (
+              <div id="access-result" style={{ margin: '8px 0 4px', fontSize: '0.8rem' }}>
+                {access.checked && !access.failed && (
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                    <AccessPill label="Read" value={access.canRead} />
+                    <AccessPill label="Write" value={access.probed ? access.canWrite : undefined} />
+                    <AccessPill label="Delete" value={access.probed ? access.canDelete : undefined} />
+                  </div>
+                )}
+                <div style={{ color: access.failed || access.canRead === false || access.canWrite === false || access.canDelete === false ? 'var(--red-text)' : 'var(--text-muted)' }}>
+                  {access.message}
+                  {!access.probed && access.canRead && !access.failed && isUpload === false && ' Write and delete are not needed here: this job only reads from the server.'}
+                  {deleteRisk && ' "Delete from target" is on but cannot work here: untick it below to save.'}
+                  {deleteBlocked && !deleteRisk && ' The delete options below cannot be turned on.'}
+                </div>
+              </div>
+            )}
 
             <OptionRow
               id="chk-enable-mirror-purge"
               title="Delete from target when deleted from source"
               checked={Boolean(formData.enableMirrorPurge) && !(isUpload && formData.existingFoldersOnly)}
-              disabled={isUpload && Boolean(formData.existingFoldersOnly)}
+              disabled={(isUpload && Boolean(formData.existingFoldersOnly)) || (deleteBlocked && !formData.enableMirrorPurge)}
+              invalid={deleteRisk}
               onChange={(checked) => setFormData(prev => ({ ...prev, enableMirrorPurge: checked }))}
             >
               When a file disappears from {sourceName}, FileSync deletes the copy it put in {targetName}. Only files FileSync delivered are ever deleted.
               {' '}Keep this off for web portals and partner drop-boxes, which clear out files on their own.
               {isUpload && formData.existingFoldersOnly && ' Not available while "Only use folders that already exist on target" is on.'}
+              {deleteBlocked && (deleteRisk ? ' The permission check shows FileSync cannot delete in this folder: untick this to save.' : ' Not available: the permission check shows FileSync cannot delete in this folder.')}
             </OptionRow>
 
-            {isUpload && !isPortal && Boolean(formData.enableMirrorPurge) && !formData.existingFoldersOnly && (
+            {isUpload && !isPortal && (Boolean(formData.enableMirrorPurge) || deleteBlocked) && !formData.existingFoldersOnly && (
               <div style={{ marginLeft: '28px' }}>
                 <OptionRow
                   id="chk-check-delete-probe"
                   title="Check delete permission before each run"
-                  checked={formData.checkDeleteProbe !== false}
+                  checked={formData.checkDeleteProbe !== false && !deleteBlocked}
+                  disabled={deleteBlocked}
                   onChange={(checked) => setFormData(prev => ({ ...prev, checkDeleteProbe: checked }))}
                 >
                   Before each run, FileSync creates and deletes a tiny temporary file in each SFTP folder to prove it is allowed to delete there, and leaves folders alone where it is not.
                   {' '}Turn this off if you don't want a temporary file appearing on {targetName}; a delete the server refuses is then only logged.
                 </OptionRow>
               </div>
+            )}
+
+            {isUpload && !isPortal && (
+              <OptionRow
+                id="chk-atomic-upload"
+                title="Upload under a temporary name, then rename"
+                checked={formData.atomicUpload !== false}
+                onChange={(checked) => setFormData(prev => ({ ...prev, atomicUpload: checked }))}
+              >
+                FileSync first writes each file to {targetName} as <code>name.transfer_….tmp</code> and renames it once the upload is complete, so the partner never sees a half-written file.
+                {' '}Turn this off for drop-boxes that collect every file the moment it appears (the send then fails with "…tmp does not exist"): the file is written straight to its final name, so it may be picked up before it is complete.
+              </OptionRow>
             )}
 
             <OptionRow
@@ -820,9 +961,9 @@ export default function JobEditorModal({ workflow, onClose, onSave, onDelete }) 
 }
 
 // One on/off setting with a bold title and a plain-language explanation underneath
-function OptionRow({ id, title, checked, disabled = false, onChange, children }) {
+function OptionRow({ id, title, checked, disabled = false, invalid = false, onChange, children }) {
   return (
-    <div style={{ marginTop: '10px', padding: '10px 14px', background: 'var(--gray-bg)', borderRadius: '8px', border: '1px solid var(--card-border)', opacity: disabled ? 0.6 : 1 }}>
+    <div style={{ marginTop: '10px', padding: '10px 14px', background: 'var(--gray-bg)', borderRadius: '8px', border: invalid ? '1px solid var(--red-border)' : '1px solid var(--card-border)', opacity: disabled ? 0.6 : 1 }}>
       <label htmlFor={id} style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: disabled ? 'not-allowed' : 'pointer', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-main)', margin: 0 }}>
         <input
           type="checkbox"

@@ -22,6 +22,7 @@ public class FileSyncProxyRulesTests
     [InlineData("GET", "workflows/wf-1/verifications/latest")]
     [InlineData("GET", "verifications/3f2a/csv")]
     [InlineData("POST", "sftp/verify")]
+    [InlineData("POST", "sftp/access")]
     [InlineData("GET", "transfers")]
     [InlineData("GET", "transfers/count")]
     [InlineData("POST", "transfers/retry-all")]
