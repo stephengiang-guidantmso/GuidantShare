@@ -54,6 +54,16 @@ public class AuthIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Passwords_need_at_least_12_characters()
+    {
+        await _app.AddUserAsync("admin@test.local", Roles.SuperAdmin); await _app.AddUserAsync("user@test.local", Roles.User);
+        var admin = _app.NewClient(); await admin.Login("admin@test.local");
+        var id = (await admin.Get("/api/users")).Json.GetProperty("users").EnumerateArray().Single(x => x.GetProperty("email").GetString() == "user@test.local").GetProperty("id").GetString();
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.Post($"/api/users/{id}/password", new { password = "Eleven-char" })).Status);   // 11
+        Assert.Equal(HttpStatusCode.OK, (await admin.Post($"/api/users/{id}/password", new { password = "Twelve-chars" })).Status);          // 12
+    }
+
+    [Fact]
     public async Task Writes_without_a_csrf_token_are_refused()
     {
         await _app.AddUserAsync("a@test.local", Roles.User);

@@ -45,9 +45,13 @@ public class TestApp : WebApplicationFactory<Program>
         Set("Data__Dir", Dir); Set("Data__KeyPath", Path.Combine(Dir, "keys", "master.key"));
         Set("Email__Mode", "Log"); Set("Email__PublicBaseUrl", "http://test.local");
         Set("Serilog__MinimumLevel__Default", "Warning");   // keep test output readable
+        Set("Auth__TwoFactor", "Off");                       // most tests are not about the second step; the two-step tests turn it on
     }
 
-    private void Set(string k, string v) { _oldEnv[k] = Environment.GetEnvironmentVariable(k); Environment.SetEnvironmentVariable(k, v); }
+    private void Set(string k, string v) { if (!_oldEnv.ContainsKey(k)) _oldEnv[k] = Environment.GetEnvironmentVariable(k); Environment.SetEnvironmentVariable(k, v); }
+
+    /// <summary>Changes a setting (environment-variable spelling, e.g. Auth__TwoFactor) for this app. Call before the app is first used.</summary>
+    public void Setting(string name, string value) => Set(name, value);
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -75,6 +79,30 @@ public class TestApp : WebApplicationFactory<Program>
         var r = await um.CreateAsync(u, Password);
         Assert.True(r.Succeeded, string.Join(" ", r.Errors.Select(e => e.Description)));
         await um.AddToRoleAsync(u, role);
+    }
+
+    /// <summary>Gives the user an authenticator app (as if they had set it up).</summary>
+    public async Task EnrollAuthenticatorAsync(string email)
+    {
+        using var scope = Services.CreateScope();
+        var um = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var u = (await um.FindByEmailAsync(email))!;
+        await um.ResetAuthenticatorKeyAsync(u);
+        await um.SetTwoFactorEnabledAsync(u, true);
+    }
+
+    /// <summary>The code the user's authenticator app would show right now.</summary>
+    public async Task<string> AuthenticatorCodeAsync(string email)
+    {
+        using var scope = Services.CreateScope();
+        var um = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        return Totp.Code((await um.GetAuthenticatorKeyAsync((await um.FindByEmailAsync(email))!))!);
+    }
+
+    /// <summary>The 6-digit code in the newest sign-in email.</summary>
+    public string LatestEmailCode()
+    {
+        lock (Email.Sent) return System.Text.RegularExpressions.Regex.Match(Email.Sent.Last().Body, @"\b(\d{6})\b").Groups[1].Value;
     }
 
     /// <summary>Puts a folder in the fake FileSync catalog and returns the URL prefix the app uses for it.</summary>

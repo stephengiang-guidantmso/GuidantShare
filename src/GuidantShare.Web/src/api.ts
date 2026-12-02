@@ -20,7 +20,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   if (opts.form) body = opts.form
   else if (opts.body !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opts.body) }
   const res = await fetch(path, { method, headers, body, credentials: 'same-origin' })
-  if ((res.status === 400 && method !== 'GET') || path === '/api/auth/login' || path === '/api/auth/logout') resetCsrf()
+  if ((res.status === 400 && method !== 'GET') || path === '/api/auth/login' || path === '/api/auth/logout' || path === '/api/auth/2fa/verify') resetCsrf()
   const text = await res.text()
   let data: any = null
   try { data = text ? JSON.parse(text) : null } catch { /* a proxy error page, not JSON */ }

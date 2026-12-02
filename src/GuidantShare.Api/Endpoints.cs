@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using GuidantShare.Api.Services;
@@ -18,6 +19,11 @@ public record ResetReq(string Email, string Token, string Password);
 public record SetPasswordReq(string? Password);
 public record SfSettingsReq(string Subdomain, string ClientId, string? ClientSecret, string? RedirectUri);
 public record SfCodeReq(string Code);
+public record TwoFaPendingReq(string? PendingToken);
+public record TwoFaVerifyReq(string? PendingToken, string? Method, string? Code, bool? Remember);
+public record NotifyReq(bool Notify);
+public record TwoFaSetupReq(string? Password);
+public record TwoFaConfirmReq(string? Code);
 
 public static class EndpointsExt
 {
@@ -25,6 +31,9 @@ public static class EndpointsExt
     // planKey/folderKey:shareFileFolderId -> path relative to the folder's root, for subfolders reachable from it
     private static readonly ConcurrentDictionary<string, string> SeenFolders = new();
     private static readonly ConcurrentDictionary<string, DateTime> OAuthStates = new();
+
+    // Emailed sign-in codes: at most one per user every 30 seconds, so the form can't be used to flood someone's inbox
+    private static readonly ConcurrentDictionary<string, DateTime> EmailCodeSent = new();
 
     private static IReadOnlyList<string> Errs(IdentityResult r) => r.Errors.Select(e => e.Description).ToList();
 
@@ -47,25 +56,120 @@ public static class EndpointsExt
         // ---------- auth
         api.MapGet("/auth/csrf", (HttpContext ctx, IAntiforgery af) => new { token = af.GetAndStoreTokens(ctx).RequestToken });
 
-        api.MapPost("/auth/login", async (LoginReq req, UserManager<AppUser> um, SignInManager<AppUser> sm, AppDbContext db, HttpContext ctx) =>
+        // Step 1 of sign-in: the password. When two-step sign-in is on (always, outside development) this does NOT sign anyone in;
+        // it hands back a short-lived token for the code step. The failed-attempt counter is only cleared once the whole
+        // sign-in succeeds, so someone who knows the password can't keep guessing codes by re-entering it.
+        api.MapPost("/auth/login", async (LoginReq req, UserManager<AppUser> um, SignInManager<AppUser> sm, AppDbContext db, HttpContext ctx,
+            AuthOptions auth, PendingLogin pending, TrustedDevice trusted, IEmailSender email) =>
         {
             var u = await um.FindByEmailAsync(req.Email ?? "");
             var ip = ctx.Connection.RemoteIpAddress?.ToString();
             const string bad = "Invalid email or password.";
-            if (u == null || !u.IsActive) { db.LoginAudits.Add(new LoginAudit { Event = "login_failed", Ip = ip, CreatedUtc = DateTime.UtcNow }); await db.SaveChangesAsync(); return Results.Json(new { error = bad }, statusCode: 401); }
-            var r = await sm.PasswordSignInAsync(u, req.Password ?? "", isPersistent: false, lockoutOnFailure: true);
-            db.LoginAudits.Add(new LoginAudit { UserId = u.Id, Event = r.Succeeded ? "login" : "login_failed", Ip = ip, CreatedUtc = DateTime.UtcNow });
-            if (!r.Succeeded) { await db.SaveChangesAsync(); return Results.Json(new { error = r.IsLockedOut ? "Too many attempts. Try again later." : bad }, statusCode: 401); }
-            u.LastLoginUtc = DateTime.UtcNow; await um.UpdateAsync(u);
-            return Results.Ok(await Me(um, u));
+            const string locked = "Too many attempts. Try again later.";
+            async Task<IResult> Fail(AppUser? who, string ev, string message)
+            { db.LoginAudits.Add(new LoginAudit { UserId = who?.Id, Event = ev, Ip = ip, CreatedUtc = DateTime.UtcNow }); await db.SaveChangesAsync(); return Results.Json(new { error = message }, statusCode: 401); }
+
+            if (u == null || !u.IsActive) return await Fail(null, "login_failed", bad);
+            if (await um.IsLockedOutAsync(u)) return await Fail(u, "login_failed", locked);
+            if (!await um.CheckPasswordAsync(u, req.Password ?? ""))
+            {
+                await um.AccessFailedAsync(u);
+                return await Fail(u, "login_failed", await um.IsLockedOutAsync(u) ? locked : bad);
+            }
+            if (!auth.TwoFactorRequired) return await CompleteSignIn(um, sm, db, u, ip, auth);
+            // This browser passed the second step in the last 14 days and nothing has changed since: the password is enough
+            if (trusted.IsTrusted(ctx.Request.Cookies[TrustedDevice.CookieName], u)) return await CompleteSignIn(um, sm, db, u, ip, auth, "login_remembered");
+
+            db.LoginAudits.Add(new LoginAudit { UserId = u.Id, Event = "password_ok", Ip = ip, CreatedUtc = DateTime.UtcNow }); await db.SaveChangesAsync();
+            var enrolled = u.TwoFactorEnabled;
+            // Someone without an authenticator app yet gets an emailed code straight away (that is also how they prove they own the mailbox before setting the app up)
+            if (!enrolled) await SendSignInCode(um, email, u);
+            return Results.Ok(new { step = "code", pendingToken = pending.Create(u.Id), method = enrolled ? "authenticator" : "email", methods = SignInMethods(auth, enrolled), email = u.Email });
+        }).RequireRateLimiting("auth");
+
+        // Step 2: the code (authenticator app, or emailed)
+        api.MapPost("/auth/2fa/verify", async (TwoFaVerifyReq req, UserManager<AppUser> um, SignInManager<AppUser> sm, AppDbContext db, HttpContext ctx, AuthOptions auth, PendingLogin pending, TrustedDevice trusted) =>
+        {
+            var ip = ctx.Connection.RemoteIpAddress?.ToString();
+            var u = await PendingUser(req.PendingToken, um, pending);
+            if (u == null) return Results.Json(new { error = "Your sign-in timed out. Enter your email and password again.", code = "expired" }, statusCode: 401);
+            const string locked = "Too many attempts. Try again later.";
+            if (await um.IsLockedOutAsync(u)) return Results.Json(new { error = locked }, statusCode: 401);
+
+            var enrolled = u.TwoFactorEnabled;
+            var provider = (req.Method ?? "").ToLowerInvariant() switch
+            {
+                "authenticator" when enrolled => TokenOptions.DefaultAuthenticatorProvider,
+                "email" when !enrolled || auth.AllowEmailCode => TokenOptions.DefaultEmailProvider,
+                _ => null
+            };
+            if (provider == null) return Results.BadRequest(new { error = "That sign-in method isn't available." });
+
+            var code = (req.Code ?? "").Replace(" ", "").Replace("-", "");
+            if (code.Length == 0 || !await um.VerifyTwoFactorTokenAsync(u, provider, code))
+            {
+                await um.AccessFailedAsync(u);
+                db.LoginAudits.Add(new LoginAudit { UserId = u.Id, Event = "2fa_failed", Ip = ip, CreatedUtc = DateTime.UtcNow }); await db.SaveChangesAsync();
+                return Results.Json(new { error = await um.IsLockedOutAsync(u) ? locked : "That code didn't work. Check it and try again." }, statusCode: 401);
+            }
+            if (req.Remember == true) trusted.Remember(ctx, u);     // skip the code on this browser for 14 days
+            return await CompleteSignIn(um, sm, db, u, ip, auth);
+        }).RequireRateLimiting("auth");
+
+        // "Try another way" -> email me a code
+        api.MapPost("/auth/2fa/email-code", async (TwoFaPendingReq req, UserManager<AppUser> um, IEmailSender email, AuthOptions auth, PendingLogin pending) =>
+        {
+            var u = await PendingUser(req.PendingToken, um, pending);
+            if (u == null) return Results.Json(new { error = "Your sign-in timed out. Enter your email and password again.", code = "expired" }, statusCode: 401);
+            if (u.TwoFactorEnabled && !auth.AllowEmailCode) return Results.BadRequest(new { error = "Emailed codes are turned off. Use your authenticator app." });
+            return Results.Ok(new { ok = true, sent = await SendSignInCode(um, email, u) });
         }).RequireRateLimiting("auth");
 
         api.MapPost("/auth/logout", async (SignInManager<AppUser> sm) => { await sm.SignOutAsync(); return Results.Ok(); });
 
-        api.MapGet("/auth/me", async (ClaimsPrincipal p, UserManager<AppUser> um) =>
+        api.MapGet("/auth/me", async (ClaimsPrincipal p, UserManager<AppUser> um, AuthOptions auth) =>
         {
             var u = await um.GetUserAsync(p);
-            return u == null || !u.IsActive ? Results.Unauthorized() : Results.Ok(await Me(um, u));
+            return u == null || !u.IsActive ? Results.Unauthorized() : Results.Ok(await Me(um, u, auth));
+        }).RequireAuthorization();
+
+        // Setting up (or replacing) the authenticator app needs a signed-in session AND the password again, so someone who
+        // only borrowed a signed-in browser can't swap in their own phone. Starting the setup switches the old app off.
+        // Ends every session of this account and forgets every remembered device (the security stamp changes)
+        api.MapPost("/auth/sign-out-everywhere", async (UserManager<AppUser> um, SignInManager<AppUser> sm, ClaimsPrincipal p) =>
+        {
+            var u = await um.GetUserAsync(p);
+            if (u == null) return Results.Unauthorized();
+            await um.UpdateSecurityStampAsync(u);
+            await sm.SignOutAsync();
+            return Results.Ok(new { ok = true });
+        }).RequireAuthorization();
+
+        api.MapPost("/auth/2fa/setup", async (TwoFaSetupReq req, UserManager<AppUser> um, SignInManager<AppUser> sm, ClaimsPrincipal p) =>
+        {
+            var u = await um.GetUserAsync(p);
+            if (u == null || !u.IsActive) return Results.Unauthorized();
+            if (!await um.CheckPasswordAsync(u, req.Password ?? "")) { await um.AccessFailedAsync(u); return Results.BadRequest(new { error = "That password isn't right." }); }
+            await um.SetTwoFactorEnabledAsync(u, false);
+            await um.ResetAuthenticatorKeyAsync(u);
+            await sm.RefreshSignInAsync(u);          // the new key changes the security stamp; keep this session
+            var key = await um.GetAuthenticatorKeyAsync(u) ?? "";
+            var uri = $"otpauth://totp/GuidantShare:{Uri.EscapeDataString(u.Email ?? "")}?secret={key}&issuer=GuidantShare&digits=6";
+            return Results.Ok(new { key = string.Join(' ', Enumerable.Range(0, (key.Length + 3) / 4).Select(i => key.Substring(i * 4, Math.Min(4, key.Length - i * 4)))), uri });
+        }).RequireAuthorization();
+
+        api.MapPost("/auth/2fa/confirm", async (TwoFaConfirmReq req, UserManager<AppUser> um, SignInManager<AppUser> sm, AppDbContext db, HttpContext ctx, AuthOptions auth, ClaimsPrincipal p) =>
+        {
+            var u = await um.GetUserAsync(p);
+            if (u == null || !u.IsActive) return Results.Unauthorized();
+            if (string.IsNullOrEmpty(await um.GetAuthenticatorKeyAsync(u))) return Results.BadRequest(new { error = "Start the setup first." });
+            var code = (req.Code ?? "").Replace(" ", "").Replace("-", "");
+            if (code.Length == 0 || !await um.VerifyTwoFactorTokenAsync(u, TokenOptions.DefaultAuthenticatorProvider, code))
+                return Results.BadRequest(new { error = "That code didn't match. Check the time on your phone and try the newest code." });
+            await um.SetTwoFactorEnabledAsync(u, true);
+            await sm.RefreshSignInAsync(u);
+            db.LoginAudits.Add(new LoginAudit { UserId = u.Id, Event = "2fa_enabled", Ip = ctx.Connection.RemoteIpAddress?.ToString(), CreatedUtc = DateTime.UtcNow }); await db.SaveChangesAsync();
+            return Results.Ok(await Me(um, u, auth));
         }).RequireAuthorization();
 
         api.MapGet("/auth/invite-info", async (string token, AppDbContext db) =>
@@ -87,18 +191,21 @@ public static class EndpointsExt
             return Results.Ok(new { ok = true });
         }).RequireRateLimiting("auth");
 
-        api.MapPost("/auth/forgot-password", async (ForgotReq req, UserManager<AppUser> um, IEmailSender email, EmailOptions o) =>
+        // Nothing is emailed to the person: an administrator is asked to send them a reset link (or set a password).
+        // Always the same answer, so it never reveals whether an email has an account.
+        api.MapPost("/auth/forgot-password", async (ForgotReq req, UserManager<AppUser> um, AppDbContext db, IEmailSender email, EmailOptions o) =>
         {
             var u = await um.FindByEmailAsync(req.Email ?? "");
-            if (u != null && u.IsActive) await SendReset(um, email, o, u);
-            return Results.Ok(new { ok = true });             // never reveal whether the email exists
+            if (u != null && u.IsActive) await AskForReset(um, db, email, o, u);
+            return Results.Ok(new { ok = true });
         }).RequireRateLimiting("auth");
 
-        api.MapPost("/auth/reset-password", async (ResetReq req, UserManager<AppUser> um) =>
+        api.MapPost("/auth/reset-password", async (ResetReq req, UserManager<AppUser> um, AppDbContext db) =>
         {
             var u = await um.FindByEmailAsync(req.Email ?? "");
             if (u == null) return Results.BadRequest(new { error = "This reset link is invalid or has expired." });
             var r = await um.ResetPasswordAsync(u, req.Token ?? "", req.Password ?? "");
+            if (r.Succeeded) await ResolveRequests(db, u.Id);
             return r.Succeeded ? Results.Ok(new { ok = true }) : Results.BadRequest(new { error = string.Join(" ", Errs(r)) });
         }).RequireRateLimiting("auth");
 
@@ -109,7 +216,7 @@ public static class EndpointsExt
         {
             var list = new List<object>();
             foreach (var u in await um.Users.OrderBy(x => x.Email).ToListAsync())
-                list.Add(new { id = u.Id, email = u.Email, role = (await um.GetRolesAsync(u)).FirstOrDefault() ?? Roles.User, isActive = u.IsActive, createdUtc = u.CreatedUtc, lastLoginUtc = u.LastLoginUtc });
+                list.Add(new { id = u.Id, email = u.Email, role = (await um.GetRolesAsync(u)).FirstOrDefault() ?? Roles.User, isActive = u.IsActive, createdUtc = u.CreatedUtc, lastLoginUtc = u.LastLoginUtc, twoFactor = u.TwoFactorEnabled });
             var now = DateTime.UtcNow;
             var invites = await db.Invites.Where(i => i.AcceptedUtc == null && i.RevokedUtc == null).OrderByDescending(i => i.CreatedUtc)
                 .Select(i => new { id = i.InviteId, email = i.Email, role = i.Role, emailStatus = i.EmailStatus.ToString(), lastEmailError = i.LastEmailError, createdUtc = i.CreatedUtc, expiresUtc = i.ExpiresUtc, expired = i.ExpiresUtc < now }).ToListAsync();
@@ -144,7 +251,7 @@ public static class EndpointsExt
         });
 
         // The admin types a new password for the user (it is checked by the same rules as any password) and tells them. Signs them out everywhere.
-        admin.MapPost("/users/{id}/password", async (string id, SetPasswordReq req, UserManager<AppUser> um) =>
+        admin.MapPost("/users/{id}/password", async (string id, SetPasswordReq req, UserManager<AppUser> um, AppDbContext db) =>
         {
             var u = await um.FindByIdAsync(id);
             if (u == null) return Results.NotFound();
@@ -152,14 +259,64 @@ public static class EndpointsExt
             var r = await um.ResetPasswordAsync(u, token, req.Password ?? "");
             if (!r.Succeeded) return Results.BadRequest(new { error = string.Join(" ", Errs(r)) });
             await um.UpdateSecurityStampAsync(u);
+            await ResolveRequests(db, u.Id);
             return Results.Ok(new { ok = true });
         });
 
-        admin.MapPost("/users/{id}/reset-password", async (string id, UserManager<AppUser> um, IEmailSender email, EmailOptions o) =>
+        // For someone who lost their phone: they sign in with an emailed code and set the app up again
+        admin.MapPost("/users/{id}/reset-two-factor", async (string id, UserManager<AppUser> um) =>
+        {
+            var u = await um.FindByIdAsync(id);
+            if (u == null) return Results.NotFound();
+            await um.SetTwoFactorEnabledAsync(u, false);
+            await um.ResetAuthenticatorKeyAsync(u);   // also signs them out everywhere
+            return Results.Ok(new { ok = true });
+        });
+
+        // People who forgot their password and are waiting for an administrator
+        admin.MapGet("/password-requests", async (AppDbContext db, UserManager<AppUser> um) =>
+        {
+            var open = await db.PasswordResetRequests.Where(r => r.ResolvedUtc == null).OrderBy(r => r.RequestedUtc).ToListAsync();
+            var users = await um.Users.ToDictionaryAsync(x => x.Id);
+            return open.Where(r => users.ContainsKey(r.UserId) && users[r.UserId].IsActive)
+                .Select(r => new { id = r.Id, userId = r.UserId, email = users[r.UserId].Email, requestedUtc = r.RequestedUtc, lastRequestedUtc = r.LastRequestedUtc, count = r.Count });
+        });
+        admin.MapPost("/password-requests/{id:int}/dismiss", async (int id, AppDbContext db) =>
+        {
+            var r = await db.PasswordResetRequests.FindAsync(id);
+            if (r == null) return Results.NotFound();
+            r.ResolvedUtc = DateTime.UtcNow; await db.SaveChangesAsync();
+            return Results.Ok(new { ok = true });
+        });
+        // "Email me when someone needs attention" (each SuperAdmin chooses for themselves)
+        admin.MapPost("/auth/notify", async (NotifyReq req, UserManager<AppUser> um, ClaimsPrincipal me) =>
+        {
+            var u = await um.GetUserAsync(me);
+            if (u == null) return Results.Unauthorized();
+            u.NotifyOnRequests = req.Notify; await um.UpdateAsync(u);
+            return Results.Ok(new { notify = u.NotifyOnRequests });
+        });
+
+        // Recent sign-ins (and failures) and downloads, newest first
+        admin.MapGet("/audit", async (AppDbContext db, UserManager<AppUser> um) =>
+        {
+            var emails = await um.Users.ToDictionaryAsync(x => x.Id, x => x.Email);
+            string? Who(string? id) => id != null && emails.TryGetValue(id, out var e) ? e : null;
+            var downloads = await db.DownloadAudits.OrderByDescending(a => a.Id).Take(100).ToListAsync();
+            var logins = await db.LoginAudits.OrderByDescending(a => a.Id).Take(100).ToListAsync();
+            return new
+            {
+                downloads = downloads.Select(a => new { who = Who(a.UserId), plan = a.PlanName, folder = a.FolderLabel, file = a.FileName, size = a.SizeBytes, atUtc = a.CreatedUtc }),
+                logins = logins.Select(a => new { who = Who(a.UserId), kind = a.Event, ip = a.Ip, atUtc = a.CreatedUtc })
+            };
+        });
+
+        admin.MapPost("/users/{id}/reset-password", async (string id, UserManager<AppUser> um, IEmailSender email, EmailOptions o, AppDbContext db) =>
         {
             var u = await um.FindByIdAsync(id);
             if (u == null) return Results.NotFound();
             var (res, link) = await SendResetWithLink(um, email, o, u);
+            if (res.Success) await ResolveRequests(db, u.Id);     // an emailed link answers the request; if the email failed it stays open
             return Results.Ok(new { ok = res.Success, error = res.Error, resetLink = link });   // link is only ever shown to a SuperAdmin
         });
 
@@ -337,7 +494,7 @@ public static class EndpointsExt
         // Streams a file from ShareFile through this server, so users need no ShareFile account. Only files that the folder's own listing
         // shows can be fetched (the id alone is never trusted). Works in upload folders too.
         auth.MapGet("/plans/{planKey}/folders/{folderKey}/files/{fileId}/download", async (string planKey, string folderKey, string fileId, string? folder,
-            HttpContext http, IFileSyncClient fs, IShareFileService sf, ClaimsPrincipal me, ILogger<Program> log, CancellationToken ct) =>
+            HttpContext http, IFileSyncClient fs, IShareFileService sf, ClaimsPrincipal me, ILogger<Program> log, AppDbContext db, UserManager<AppUser> um, IConfiguration cfg, CancellationToken ct) =>
         {
             var s = await fs.GetCatalogAsync(false, ct);
             var plan = FindPlan(s, planKey); var f = FindFolder(plan, folderKey);
@@ -353,8 +510,16 @@ public static class EndpointsExt
                     item = items.FirstOrDefault(i => !i.IsFolder && i.Id == fileId);
                 }
                 if (item == null) return Results.NotFound(new { error = "That file isn't in this folder any more." });
+                // A stolen session can't copy everything: each person has a daily limit on files downloaded
+                var uid = um.GetUserId(me)!;
+                var cap = cfg.GetValue<int?>("Download:MaxFilesPerDay") ?? 500;
+                var dayStart = DateTime.UtcNow.Date;
+                if (await db.DownloadAudits.CountAsync(a => a.UserId == uid && a.CreatedUtc >= dayStart, ct) >= cap)
+                    return Results.Json(new { error = $"Daily download limit reached ({cap} files). Try again tomorrow, or ask an administrator." }, statusCode: 429);
                 var dl = await sf.OpenDownloadAsync(item.Id, ct);
                 if (dl == null) return Results.NotFound(new { error = "That file isn't in this folder any more." });
+                db.DownloadAudits.Add(new DownloadAudit { UserId = uid, PlanName = plan.Name, FolderLabel = f.Label, FileName = item.Name, SizeBytes = item.Size, CreatedUtc = DateTime.UtcNow });
+                await db.SaveChangesAsync(ct);
                 http.Response.RegisterForDispose(dl);
                 log.LogInformation("Download by {User}: {Plan} / {Folder} / {File} ({Size} bytes)", me.Identity?.Name, plan.Name, f.Label, item.Name, item.Size);
                 http.Response.Headers.CacheControl = "no-store";
@@ -450,8 +615,43 @@ public static class EndpointsExt
         inviteLink = emailOnly ? null : r.Link   // shown once, only to superadmins
     };
 
-    private static async Task<object> Me(UserManager<AppUser> um, AppUser u) =>
-        new { id = u.Id, email = u.Email, role = (await um.GetRolesAsync(u)).FirstOrDefault() ?? Roles.User };
+    private static async Task<object> Me(UserManager<AppUser> um, AppUser u, AuthOptions auth) =>
+        new { id = u.Id, email = u.Email, role = (await um.GetRolesAsync(u)).FirstOrDefault() ?? Roles.User, twoFactor = u.TwoFactorEnabled, twoFactorRequired = auth.TwoFactorRequired, notify = u.NotifyOnRequests };
+
+    /// <summary>The ways to give the second step for this user, the first being the default shown.</summary>
+    private static string[] SignInMethods(AuthOptions auth, bool enrolled) =>
+        enrolled ? (auth.AllowEmailCode ? new[] { "authenticator", "email" } : new[] { "authenticator" }) : new[] { "email" };
+
+    private static async Task<AppUser?> PendingUser(string? token, UserManager<AppUser> um, PendingLogin pending)
+    {
+        var id = pending.Read(token);
+        var u = id == null ? null : await um.FindByIdAsync(id);
+        return u != null && u.IsActive ? u : null;
+    }
+
+    /// <summary>Emails a 6-digit sign-in code (false when one was sent in the last 30 seconds or sending failed).</summary>
+    private static async Task<bool> SendSignInCode(UserManager<AppUser> um, IEmailSender email, AppUser u)
+    {
+        var now = DateTime.UtcNow;
+        if (EmailCodeSent.TryGetValue(u.Id, out var last) && now - last < TimeSpan.FromSeconds(30)) return false;
+        EmailCodeSent[u.Id] = now;
+        var code = await um.GenerateTwoFactorTokenAsync(u, TokenOptions.DefaultEmailProvider);
+        var res = await email.SendAsync(u.Email!, "Your GuidantShare sign-in code",
+            $"Your sign-in code is {code}\n\nIt works for a few minutes. If you didn't just try to sign in, someone may know your password: change it, and tell an administrator.");
+        return res.Success;
+    }
+
+    /// <summary>The password and the second step both passed: clear the failed attempts, record it and start the session.</summary>
+    private static async Task<IResult> CompleteSignIn(UserManager<AppUser> um, SignInManager<AppUser> sm, AppDbContext db, AppUser u, string? ip, AuthOptions auth, string ev = "login")
+    {
+        await um.ResetAccessFailedCountAsync(u);
+        u.LastLoginUtc = DateTime.UtcNow; await um.UpdateAsync(u);
+        var props = new AuthenticationProperties();
+        props.Items["start"] = DateTime.UtcNow.ToString("O");     // lets the cookie enforce the maximum session length
+        await sm.SignInAsync(u, props);
+        db.LoginAudits.Add(new LoginAudit { UserId = u.Id, Event = ev, Ip = ip, CreatedUtc = DateTime.UtcNow }); await db.SaveChangesAsync();
+        return Results.Ok(await Me(um, u, auth));
+    }
 
     private static async Task<Invite?> FindInvite(AppDbContext db, string token)
     {
@@ -461,7 +661,36 @@ public static class EndpointsExt
         return inv == null || inv.AcceptedUtc != null || inv.RevokedUtc != null || inv.ExpiresUtc < DateTime.UtcNow ? null : inv;
     }
 
-    private static async Task<EmailResult> SendReset(UserManager<AppUser> um, IEmailSender email, EmailOptions o, AppUser u) => (await SendResetWithLink(um, email, o, u)).Item1;
+
+    /// <summary>Files the request and emails the administrators who asked to be told. Asking again while waiting does not email anyone again.</summary>
+    private static async Task AskForReset(UserManager<AppUser> um, AppDbContext db, IEmailSender email, EmailOptions o, AppUser u)
+    {
+        var now = DateTime.UtcNow;
+        var open = await db.PasswordResetRequests.FirstOrDefaultAsync(r => r.UserId == u.Id && r.ResolvedUtc == null);
+        if (open != null) { open.LastRequestedUtc = now; open.Count++; await db.SaveChangesAsync(); return; }
+        db.PasswordResetRequests.Add(new PasswordResetRequest { UserId = u.Id, RequestedUtc = now, LastRequestedUtc = now, Count = 1 });
+        await db.SaveChangesAsync();
+        await NotifyAdmins(um, email, "GuidantShare: someone needs a password reset",
+            $"{u.Email} says they forgot their password and is waiting.\n\nOpen {o.PublicBaseUrl.TrimEnd('/')}/admin/users, find them under \"Password reset requests\", and press Send reset link (or Change password).");
+    }
+
+    /// <summary>Emails every active SuperAdmin who has "email me when someone needs attention" on. A failed email never fails the request.</summary>
+    private static async Task NotifyAdmins(UserManager<AppUser> um, IEmailSender email, string subject, string body)
+    {
+        foreach (var a in await um.GetUsersInRoleAsync(Roles.SuperAdmin))
+        {
+            if (!a.IsActive || !a.NotifyOnRequests || string.IsNullOrWhiteSpace(a.Email)) continue;
+            try { await email.SendAsync(a.Email, subject, body); } catch { /* the request is still on the Users page */ }
+        }
+    }
+
+    private static async Task ResolveRequests(AppDbContext db, string userId)
+    {
+        var open = await db.PasswordResetRequests.Where(r => r.UserId == userId && r.ResolvedUtc == null).ToListAsync();
+        if (open.Count == 0) return;
+        foreach (var r in open) r.ResolvedUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+    }
 
     private static async Task<(EmailResult, string)> SendResetWithLink(UserManager<AppUser> um, IEmailSender email, EmailOptions o, AppUser u)
     {

@@ -23,12 +23,17 @@ Legend: 🌐 public, 🔑 any signed-in user, 👑 superadmin.
 | | Route | Body / query | Notes |
 |---|---|---|---|
 | 🌐 | `GET /api/auth/csrf` | | `{ token }` |
-| 🌐 | `POST /api/auth/login` | `{ email, password }` | Same `401` message for unknown user and wrong password. 5 failures lock the account for 15 minutes. Returns `{ id, email, role }` |
+| 🌐 | `POST /api/auth/login` | `{ email, password }` | Step 1. Same `401` message for unknown user and wrong password. 5 failures lock the account for 15 minutes. With two-step on (always outside development) it signs no one in: returns `{ step: "code", pendingToken, method, methods, email }` (`method` is the default, `authenticator` or `email`; someone without an app is emailed a code at once). With it off (development) it returns `{ id, email, role, twoFactor, twoFactorRequired }` |
+| 🌐 | `POST /api/auth/2fa/verify` | `{ pendingToken, method, code, remember }` | Step 2. With `remember: true` it also sets the `sfw.trusted` cookie (14 days): that browser then signs in with the password alone while the account's security stamp is unchanged. Signs in and returns `{ id, email, role, twoFactor, twoFactorRequired }`. A wrong code counts toward the same 5-failure lockout; `401` with `code: "expired"` when the token is older than 5 minutes |
+| 🌐 | `POST /api/auth/2fa/email-code` | `{ pendingToken }` | "Try another way": emails a 6-digit code (`{ ok, sent }`; `sent` is false within 30 seconds of the last one). `400` when emailed codes are turned off for someone who has an app |
+| 🔑 | `POST /api/auth/sign-out-everywhere` | | Ends every session of this account and forgets every remembered device |
+| 🔑 | `POST /api/auth/2fa/setup` | `{ password }` | Starts (or restarts) the authenticator setup: needs the password again, switches the old app off, returns `{ key, uri }` for the QR code |
+| 🔑 | `POST /api/auth/2fa/confirm` | `{ code }` | Checks the first code from the app and turns it on |
 | 🌐 | `POST /api/auth/logout` | | |
-| 🔑 | `GET /api/auth/me` | | `{ id, email, role }`; `401` if inactive |
+| 🔑 | `GET /api/auth/me` | | `{ id, email, role, twoFactor, twoFactorRequired }`; `401` if inactive |
 | 🌐 | `GET /api/auth/invite-info?token=` | | `{ email }` or `404` |
 | 🌐 | `POST /api/auth/accept-invite` | `{ token, password }` | Single use. Password rules apply |
-| 🌐 | `POST /api/auth/forgot-password` | `{ email }` | Always `200`; sends a link only for active accounts |
+| 🌐 | `POST /api/auth/forgot-password` | `{ email }` | Always `200`. For an active account it files a password reset request and emails the SuperAdmins who have notifications on (once per waiting request); nothing is sent to the person |
 | 🌐 | `POST /api/auth/reset-password` | `{ email, token, password }` | |
 
 ### Users and invites (👑)
@@ -39,7 +44,12 @@ Legend: 🌐 public, 🔑 any signed-in user, 👑 superadmin.
 | `PATCH /api/users/{id}` | `{ isActive?, role? }` | Role is `User` or `SuperAdmin`. You cannot deactivate or demote yourself |
 | `DELETE /api/users/{id}` | | Removes the account (not yourself). Their upload history is kept |
 | `POST /api/users/{id}/password` | `{ password }` | The admin sets a new password (normal password rules); the user is signed out everywhere |
-| `POST /api/users/{id}/reset-password` | | `{ ok, error, resetLink }` (emails a reset link) |
+| `POST /api/users/{id}/reset-password` | | `{ ok, error, resetLink }` (emails a reset link; closes their open password request when the email was sent) |
+| `POST /api/users/{id}/reset-two-factor` | | Removes their authenticator app and signs them out; they sign in with an emailed code and set it up again |
+| `GET /api/password-requests` | | Open requests: `[ { id, userId, email, requestedUtc, lastRequestedUtc, count } ]` |
+| `POST /api/password-requests/{id}/dismiss` | | Closes a request without doing anything |
+| `POST /api/auth/notify` | `{ notify }` | The signed-in SuperAdmin's own "email me when someone needs attention" setting (on by default) |
+| `GET /api/audit` | | Latest 100 downloads and 100 sign-in events |
 | `POST /api/invites` | `{ email, role, emailOnly?, noEmail? }` | `emailOnly: true` hides the link in the response. `noEmail: true` with `emailOnly: false` creates the invite without sending and returns `inviteLink` |
 | `POST /api/invites/{id}/resend` | | New token, one per minute, up to 20 attempts |
 | `POST /api/invites/{id}/revoke` | | |
@@ -115,6 +125,10 @@ Settings come from, in increasing priority: `src/GuidantShare.Api/appsettings.js
 | `Urls` | `http://localhost:5080` | Address(es) Kestrel listens on. Production: `http://127.0.0.1:5080` (set in `appsettings.Production.json`), so only the reverse proxy can reach it |
 | `AllowedHosts` | `*` | Host header allow-list. Set to your hostname in production |
 | `Upload:MaxBytes` | `524288000` (500 MB) | Upload size limit. The request body limit is this plus 1 MB |
+| `Auth:TwoFactor` | `Required` | `Required`: everyone needs the second step. `Off` is for development only; the API refuses to start in any other environment with `Off` |
+| `Auth:AllowEmailCode` | `true` | Lets people who have an authenticator app also choose an emailed code. Turn off once everyone has an app (people without one can always use the emailed code to get in and set it up) |
+| `Auth:MaxSessionSeconds` | `43200` (12 hours) | A session ends this long after sign-in however busy it is (it also ends after 60 idle minutes) |
+| `Download:MaxFilesPerDay` | `500` | Files one person can download per day (UTC); more answers `429` |
 | `Upload:AllowedExtensions` | none | Optional comma-separated list (for example `csv,txt`) applied to every upload folder |
 | `FileSync:BaseUrl` | `http://localhost:5000` | FileSync's private API. It must stay on this machine |
 | `FileSync:ApiKey` | none | Must equal FileSync's `Api:Key`. Set it with an environment variable (`FileSync__ApiKey`), never in git |
@@ -143,9 +157,9 @@ The subdomain, client ID, client secret, redirect URI and refresh token are set 
 
 | Behavior | Value | Where |
 |---|---|---|
-| Password rules | at least 8 characters, a small common-password blocklist, at least 5 distinct characters, must not contain the email name | `Program.cs`, `CommonPasswordValidator.cs` |
+| Password rules | at least 12 characters, a small common-password blocklist, at least 5 distinct characters, must not contain the email name | `Program.cs`, `CommonPasswordValidator.cs` |
 | Lockout | 5 failures, 15 minutes | `Program.cs` |
-| Session | 8 hours, sliding | `Program.cs` |
+| Session | 60 minutes idle (sliding), 12 hours at most; checked against the account on every request | `Program.cs` |
 | Invite lifetime | 72 hours | `InviteService.cs` |
 | Folder listing cache | 30 seconds | `Endpoints.cs` |
 | FileSync retry after a failure | 10 seconds | `FileSyncClient.cs` |

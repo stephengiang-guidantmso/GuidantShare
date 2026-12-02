@@ -18,7 +18,11 @@ Invite rules: the email must be valid, not already a user, and not already have 
 - **Role:** change between User and SuperAdmin.
 - **Deactivate:** blocks sign-in, and the app treats the account as signed out from then on. Reactivate any time.
 - **Change password:** you type a new password for the person (the usual password rules apply). They are signed out everywhere; tell them the new password yourself.
+- **Password reset requests:** when someone uses *Forgot password*, nothing is emailed to them. They appear here (and a yellow banner on every admin page counts them), and the administrators who have **Email me when someone needs attention** on (Security page, on by default) get an email saying who is waiting. Press **Send reset link** (emails them a link and shows it to you) or **Change password**; either closes the request. **Dismiss** closes it without doing anything. Asking again while waiting only raises the count; it does not email anyone again.
 - **Send reset link:** emails a reset link and also shows it to you.
+- **Two-step column:** shows whether the person has set up an authenticator app or still signs in with emailed codes only.
+- **Reset two-step:** for someone who lost their phone. It removes their authenticator app and signs them out; at their next sign-in they use an emailed code and set the app up again. If it is *you* who lost both your phone and your email, run `GuidantShare.Api.exe reset-two-factor --email you@guidantmso.com` on the server.
+- **Recent activity** (bottom of the page): the latest 100 downloads (who, which plan and folder, which file) and the latest 100 sign-ins, including failed passwords and failed codes. Look at it now and then for failures, odd hours or unusual volumes. Each person can download at most `Download:MaxFilesPerDay` files a day.
 - **Remove:** deletes the account. Their upload history is kept.
 - You cannot deactivate, demote or remove yourself.
 

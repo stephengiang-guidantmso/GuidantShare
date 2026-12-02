@@ -84,6 +84,10 @@ Set in `src/GuidantShare.Api/appsettings.json`, `appsettings.Production.json`, `
 | `Email:Mode` | `Log` | `Log` writes invite links to the log. Use `Graph` with `Email:TenantId`, `ClientId`, `ClientSecret`, `Mailbox` to send real email |
 | `Email:PublicBaseUrl` | `http://localhost:5080` | Used in invite and reset links; set to the public URL |
 | `Upload:MaxBytes` | 500 MB | Maximum upload size |
+| `Auth:TwoFactor` | `Required` | Everyone signs in with a second step (authenticator app code, or an emailed code). `Off` is for development only; the API will not start with it off in production |
+| `Auth:AllowEmailCode` | `true` | Let people who have an authenticator app also choose an emailed code |
+| `Auth:MaxSessionSeconds` | 43200 | Longest a session can last (it also ends after 60 idle minutes) |
+| `Download:MaxFilesPerDay` | 500 | Files one person can download per day |
 | `Upload:AllowedExtensions` | none | Optional list, for example `csv,txt` |
 | `ShareFile:Mode` | none | `Mock` = offline ShareFile for development only |
 | `Data:Dir` | `./data` | Database, encryption key and logs |

@@ -130,6 +130,10 @@ No web host. Fast and exact.
 The real application hosted in-process with `WebApplicationFactory`: real routing, authentication, roles, CSRF and a real SQLite database. **ShareFile is replaced by an in-memory fake** (`FakeShareFile`) and email is captured.
 
 - **Auth:** protected routes, sign-in, role checks, CSRF, invite lifecycle (single use, password rules, duplicates), deactivation.
+- **Two-step sign-in:** password alone signs no one in, the app code and the emailed code, wrong and locked-out codes, the password step not resetting the attempt counter, forged tokens, setting up the app (password required, session kept), admin reset, sessions ending at once on deactivation or a password change, the maximum session length, the recent-activity list.
+- **Remember this device:** skips the code only for the same browser, only with the password, and is forgotten by a password change, two-step reset or sign out everywhere.
+- **Password requests:** forgot password files a request and emails only the administrators who want it (once), never the person; sending a link, setting a password or dismissing closes it; the notify setting.
+- **Download limit:** the daily cap per person and the download audit.
 - **Download:** bytes and name, a subfolder file, an id from another folder refused, upload folders allowed, signed out refused, plan removed, 503 when ShareFile is disconnected, 502 on an outage.
 - **FileSync proxy:** 401/403/allowed, refused calls never reach FileSync, CSRF, audit rows for changes only, body and downloads pass through, 502 when FileSync is down.
 - **Users:** admin sets a password, removes a user (not themselves), history is kept.

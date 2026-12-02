@@ -70,6 +70,8 @@ A database backup without the key cannot decrypt the ShareFile credentials (you 
 | Reconnect ShareFile | Settings → Reconnect |
 | Rotate the ShareFile client secret | Create a new secret in ShareFile, save it in Settings, then Reconnect |
 | Rotate the Graph mail secret | Update `Email__ClientSecret`, restart |
+| Someone lost their phone | Users page → **Reset two-step** for them. For a SuperAdmin who also lost their email: `GuidantShare.Api.exe reset-two-factor --email x` in the `api` folder |
+| Check for misuse | Users page → **Recent activity** (latest downloads and sign-ins, including failures) |
 | Check who uploaded what | Query `UploadAudits` (see below) |
 | Check sign-in activity | Query `LoginAudits` |
 

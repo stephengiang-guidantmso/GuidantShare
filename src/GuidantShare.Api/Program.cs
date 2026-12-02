@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Http.Features;
@@ -55,9 +56,20 @@ if (emailOpts.Mode.Equals("Graph", StringComparison.OrdinalIgnoreCase))
 else builder.Services.AddSingleton<IEmailSender, LogEmailSender>();
 builder.Services.AddScoped<InviteService>();
 
+// Sign-in security: everyone needs a second step (an authenticator app code or an emailed code) after the password
+var authOpts = builder.Configuration.GetSection("Auth").Get<AuthOptions>() ?? new AuthOptions();
+authOpts.EnsureSafe(builder.Environment);
+builder.Services.AddSingleton(authOpts);
+builder.Services.AddDataProtection();
+builder.Services.AddSingleton<PendingLogin>();
+builder.Services.AddSingleton<TrustedDevice>();
+// Every request checks that the account is still active and its password / second step unchanged, so a deactivation, a
+// password change or a two-step reset signs the person out at once (not up to half an hour later)
+builder.Services.Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.Zero);
+
 builder.Services.AddIdentityCore<AppUser>(o =>
 {
-    o.Password.RequiredLength = 8; o.Password.RequireDigit = false; o.Password.RequireNonAlphanumeric = false;
+    o.Password.RequiredLength = 12; o.Password.RequireDigit = false; o.Password.RequireNonAlphanumeric = false;
     o.Password.RequireUppercase = false; o.Password.RequireLowercase = false;
     o.User.RequireUniqueEmail = true;
     o.Lockout.MaxFailedAccessAttempts = 5; o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
@@ -69,7 +81,20 @@ builder.Services.ConfigureApplicationCookie(o =>
 {
     o.Cookie.Name = "sfw.auth"; o.Cookie.HttpOnly = true; o.Cookie.SameSite = SameSiteMode.Lax;
     o.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
-    o.ExpireTimeSpan = TimeSpan.FromHours(8); o.SlidingExpiration = true;
+    o.ExpireTimeSpan = TimeSpan.FromMinutes(60); o.SlidingExpiration = true;   // signed out after 60 idle minutes
+    // ...and after the maximum session length however busy it is (the start time is stored at sign-in)
+    var stampCheck = o.Events.OnValidatePrincipal;
+    o.Events.OnValidatePrincipal = async c =>
+    {
+        if (stampCheck != null) await stampCheck(c);
+        if (c.Principal != null && c.Properties.Items.TryGetValue("start", out var s)
+            && DateTime.TryParse(s, null, System.Globalization.DateTimeStyles.RoundtripKind, out var start)
+            && DateTime.UtcNow - start > TimeSpan.FromSeconds(authOpts.MaxSessionSeconds))
+        {
+            c.RejectPrincipal();
+            await c.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
+        }
+    };
     o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = 401; return Task.CompletedTask; };
     o.Events.OnRedirectToAccessDenied = c => { c.Response.StatusCode = 403; return Task.CompletedTask; };
 });
@@ -105,6 +130,18 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     db.Database.EnsureCreated();
     db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL;");
+    // The database is created with EnsureCreated, which never adds a table to an existing database: add newer tables here
+    db.Database.ExecuteSqlRaw(@"CREATE TABLE IF NOT EXISTS ""DownloadAudits"" (
+        ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_DownloadAudits"" PRIMARY KEY AUTOINCREMENT,
+        ""UserId"" TEXT NULL, ""PlanName"" TEXT NOT NULL, ""FolderLabel"" TEXT NOT NULL, ""FileName"" TEXT NOT NULL,
+        ""SizeBytes"" INTEGER NOT NULL, ""CreatedUtc"" TEXT NOT NULL);");
+    db.Database.ExecuteSqlRaw(@"CREATE INDEX IF NOT EXISTS ""IX_DownloadAudits_UserId_CreatedUtc"" ON ""DownloadAudits"" (""UserId"", ""CreatedUtc"");");
+    db.Database.ExecuteSqlRaw(@"CREATE TABLE IF NOT EXISTS ""PasswordResetRequests"" (
+        ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_PasswordResetRequests"" PRIMARY KEY AUTOINCREMENT,
+        ""UserId"" TEXT NOT NULL, ""RequestedUtc"" TEXT NOT NULL, ""LastRequestedUtc"" TEXT NOT NULL, ""Count"" INTEGER NOT NULL, ""ResolvedUtc"" TEXT NULL);");
+    // A column added after the first release (existing administrators start with notifications on)
+    if (db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS \"Value\" FROM pragma_table_info('AspNetUsers') WHERE name = 'NotifyOnRequests'").AsEnumerable().First() == 0)
+        db.Database.ExecuteSqlRaw("ALTER TABLE \"AspNetUsers\" ADD COLUMN \"NotifyOnRequests\" INTEGER NOT NULL DEFAULT 1;");
     var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
     foreach (var r in new[] { Roles.SuperAdmin, Roles.User })
         if (!await roles.RoleExistsAsync(r)) await roles.CreateAsync(new IdentityRole(r));
@@ -112,6 +149,7 @@ using (var scope = app.Services.CreateScope())
 
 // --- CLI: create-superadmin --email x [--password p]
 if (args.Length > 0 && args[0] == "create-superadmin") return await Cli.CreateSuperAdminAsync(app, args);
+if (args.Length > 0 && args[0] == "reset-two-factor") return await Cli.ResetTwoFactorAsync(app, args);
 
 app.UseForwardedHeaders();
 app.UseSerilogRequestLogging();
@@ -120,6 +158,7 @@ app.Use(async (ctx, next) =>
 {
     var h = ctx.Response.Headers;
     h["X-Content-Type-Options"] = "nosniff"; h["X-Frame-Options"] = "DENY"; h["Referrer-Policy"] = "no-referrer";
+    h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"; h["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups";
     h["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'";
     await next();
 });

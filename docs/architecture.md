@@ -98,8 +98,12 @@ The SPA uses React Router. Routes: `/login`, `/accept-invite`, `/forgot-password
 | Area | Control |
 |---|---|
 | Sign-up | Invite only. Tokens are 256-bit random, stored only as SHA-256 hashes, expire after 72 hours and work once |
-| Sessions | HttpOnly cookie `sfw.auth`, SameSite Lax, `Secure` outside Development, 8 hours sliding. The API answers `401`/`403` instead of redirecting |
-| Passwords | Hashed by ASP.NET Core Identity. At least 8 characters, a blocklist of common passwords, at least 5 distinct characters, must not contain the email name |
+| Sessions | HttpOnly cookie `sfw.auth`, SameSite Lax (the ShareFile connect redirect needs it), `Secure` outside Development, 60 minutes idle and 12 hours at most. Every request is checked against the account, so deactivating a user, changing a password or resetting two-step ends their sessions at once. The API answers `401`/`403` instead of redirecting |
+| Passwords | Hashed by ASP.NET Core Identity. At least 12 characters, a blocklist of common passwords, at least 5 distinct characters, must not contain the email name |
+| Two-step sign-in | Everyone enters a 6-digit code after the password: from an authenticator app (default) or emailed ("Try another way"). The password step returns only a 5-minute signed token, never a session. Wrong codes count toward the same lockout, and the counter is cleared only when the whole sign-in succeeds, so re-entering the password gives no extra guesses. Setting up or replacing the app needs a signed-in session plus the password again |
+| Remember this device | After the second step, "remember me" sets a signed cookie (`sfw.trusted`, 14 days, HttpOnly, path `/api/auth`) tied to the account's security stamp. That browser then needs only the password. A password change or reset, a two-step reset, a deactivation or "Sign out everywhere" changes the stamp and forgets every device |
+| Forgot password | Nothing is emailed to the person. The request is filed for the administrators, who are emailed (if they keep "email me when someone needs attention" on) and send the reset link themselves, so a password reset always has a person in the loop |
+| Downloads | Each download is recorded (`DownloadAudits`) and a person can download `Download:MaxFilesPerDay` files a day |
 | Brute force | Lockout after 5 failures for 15 minutes. Auth routes limited to 20 requests per minute per client address |
 | CSRF | Every non-GET `/api` call needs the `X-CSRF-TOKEN` header (antiforgery cookie `sfw.csrf`, SameSite Strict) |
 | Roles | `User` and `SuperAdmin`. Settings, Users, invites and the whole FileSync proxy require `SuperAdmin`, enforced on the server |
@@ -142,8 +146,9 @@ The app uses its own OAuth app and stores a refresh token for the owner account.
 - The common-password list is small and built in. Consider a breached-password check.
 - The CSP allows `fonts.googleapis.com` and `fonts.gstatic.com`. Remove it for networks without internet access (then host the font yourself).
 - In-memory state means one instance only; multiple instances would break the folder allow-list and connect flow.
-- No multi-factor authentication.
-- The build reports an advisory on `SQLitePCLRaw.lib.e_sqlite3` 2.1.11 (GHSA-2m69-gcr7-jv3q); check for an updated package before release.
+- An emailed code is only as safe as the mailbox: set `Auth:AllowEmailCode` to `false` once everyone has an authenticator app.
+- A stolen session cookie is not stopped by two-step (it is issued after it); the idle and 12-hour limits, the daily download cap and the audit lists limit the damage.
+- The build reports an advisory on `SQLitePCLRaw.lib.e_sqlite3` 2.1.11 (GHSA-2m69-gcr7-jv3q, fixed in SQLite 3.50.2). No patched package from the maintainers was found, and the app runs only parameterised queries. Check for an updated package at each release; swapping the native SQLite library was left alone because it cannot be tested here.
 - Uploads are buffered by ASP.NET form handling up to the configured size; very large limits cost memory or disk.
 
 ### Reporting and response
@@ -240,7 +245,15 @@ One row per upload attempt.
 
 ### LoginAudits
 
-`Id`, `UserId`, `Event` (`login`, `login_failed`), `Ip`, `CreatedUtc`.
+`Id`, `UserId`, `Event` (`password_ok` after the password, `login` once the code is accepted, `login_remembered` when a remembered browser skipped the code, `login_failed`, `2fa_failed`, `2fa_enabled`), `Ip`, `CreatedUtc`.
+
+### PasswordResetRequests
+
+One row per person waiting for an administrator: `Id`, `UserId`, `RequestedUtc`, `LastRequestedUtc`, `Count` (times they asked while waiting), `ResolvedUtc` (set when a link is sent, a password is set, they reset it themselves, or it is dismissed). Created at startup if missing. `AspNetUsers` also gains `NotifyOnRequests` (administrators' own "email me" setting, default on).
+
+### DownloadAudits
+
+One row per file downloaded: `Id`, `UserId`, `PlanName`, `FolderLabel`, `FileName`, `SizeBytes`, `CreatedUtc`. Also what the daily download cap counts. The table is created at startup with `CREATE TABLE IF NOT EXISTS`, so existing databases get it.
 
 ### AdminAudits
 

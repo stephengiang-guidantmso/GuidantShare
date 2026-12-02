@@ -7,11 +7,12 @@ import Plan from './pages/Plan'
 import Files from './pages/Files'
 import Users from './pages/Users'
 import Settings from './pages/Settings'
+import Security from './pages/Security'
 
 // The FileSync screens are only for SuperAdmins, so normal users never download them
 const FileSyncPage = lazy(() => import('./filesync/FileSyncPage'))
 
-export type Me = { id: string; email: string; role: string }
+export type Me = { id: string; email: string; role: string; twoFactor?: boolean; twoFactorRequired?: boolean; notify?: boolean }
 const Ctx = createContext<{ me: Me | null; setMe: (m: Me | null) => void }>({ me: null, setMe: () => {} })
 export const useMe = () => useContext(Ctx)
 
@@ -19,12 +20,14 @@ function Shell({ children }: { children: React.ReactNode }) {
   const { me, setMe } = useMe()
   const nav = useNavigate()
   const [health, setHealth] = useState<any>(null)
+  const [waiting, setWaiting] = useState(0)   // people waiting for a password reset
   const isAdmin = me?.role === 'SuperAdmin'
   const loc = useLocation()
   useEffect(() => {
     if (!isAdmin) return
     const load = () => fetch('/health').then(r => r.json()).then(setHealth).catch(() => {})
     load()
+    api('/api/password-requests').then((r: any[]) => setWaiting(r.length)).catch(() => {})
     window.addEventListener('sf-status-changed', load)
     return () => window.removeEventListener('sf-status-changed', load)
   }, [isAdmin, loc.pathname])
@@ -43,9 +46,16 @@ function Shell({ children }: { children: React.ReactNode }) {
           {isAdmin && <NavLink to="/admin/filesync" className="nav-btn">FileSync</NavLink>}
           {isAdmin && <NavLink to="/admin/users" className="nav-btn">Users</NavLink>}
           {isAdmin && <NavLink to="/admin/settings" className="nav-btn">Settings</NavLink>}
+          <NavLink to="/security" className="nav-btn">Security</NavLink>
           <button className="nav-btn" onClick={async () => { await api('/api/auth/logout', { method: 'POST' }); setMe(null); nav('/login') }}>Log out</button>
         </div>
       </nav>
+      {me?.twoFactorRequired && !me.twoFactor && (
+        <div className="banner warn">Set up your authenticator app for safer sign-in. <Link to="/security">Set it up</Link></div>
+      )}
+      {isAdmin && waiting > 0 && (
+        <div className="banner warn">{waiting === 1 ? '1 person is' : `${waiting} people are`} waiting for a password reset. <Link to="/admin/users">Open Users</Link></div>
+      )}
       {isAdmin && health?.sharefile !== 'connected' && (
         <div className="banner warn">ShareFile is not connected. <Link to="/admin/settings">Connect ShareFile</Link> so the team can see and send files.</div>
       )}
@@ -76,6 +86,7 @@ export default function App() {
         <Route path="/plans/:planKey" element={guard(<Plan />)} />
         <Route path="/plans/:planKey/:direction" element={guard(<Plan />)} />
         <Route path="/plans/:planKey/folders/:folderKey" element={guard(<Files />)} />
+        <Route path="/security" element={guard(<Security />)} />
         <Route path="/admin/filesync" element={guard(<Suspense fallback={<p className="muted">Loading…</p>}><FileSyncPage /></Suspense>, true)} />
         <Route path="/admin/users" element={guard(<Users />, true)} />
         <Route path="/admin/settings" element={guard(<Settings />, true)} />

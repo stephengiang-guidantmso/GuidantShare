@@ -48,6 +48,7 @@ main .banner { margin: 12px 0 }
 /* forms, buttons */
 label { display: block; margin: 12px 0; font-size: .8rem; font-weight: 500; color: var(--text-muted) }
 input, select { width: 100%; padding: 9px 12px; border: 1px solid var(--card-border); border-radius: 8px; background: var(--input-bg); color: var(--text-main); font: .88rem var(--font-sans); margin-top: 4px }
+label.check { display: flex; align-items: center; gap: 8px; font-size: .85rem } label.check input { width: auto; margin: 0 }
 input:focus, select:focus { outline: none; border-color: var(--primary-blue); box-shadow: 0 0 0 3px var(--blue-subtle) }
 button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: 600 .82rem var(--font-sans); padding: 8px 14px; border-radius: 8px; cursor: pointer; border: 1px solid var(--card-border); background: var(--card-bg); color: var(--text-main); transition: all .2s ease }
 button:hover:not(:disabled) { background: var(--gray-bg); border-color: var(--primary-blue) }
