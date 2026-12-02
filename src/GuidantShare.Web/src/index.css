@@ -42,6 +42,19 @@ code { font-family: var(--font-mono); font-size: .85em; background: var(--gray-b
 .banner { padding: 12px 18px; border-radius: 10px; margin: 0 0 16px; background: var(--green-bg); color: var(--green-text); border: 1px solid var(--green-border); font-size: .88rem }
 .banner.warn { background: var(--yellow-bg); color: var(--yellow-text); border-color: var(--yellow-border) } .banner a { color: inherit; font-weight: 600 }
 main .banner { margin: 12px 0 }
+
+/* ShareFile connection box (Settings) */
+.sf-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 4px }
+.pill { display: inline-block; padding: 3px 12px; border-radius: 999px; font-size: .75rem; font-weight: 700; background: var(--green-bg); color: var(--green-text); border: 1px solid var(--green-border) }
+.pill.warn { background: var(--yellow-bg); color: var(--yellow-text); border-color: var(--yellow-border) }
+.sf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; margin-top: 8px }
+.sf-grid label { margin: 8px 0 }
+.sf-hint { font-size: .78rem; margin: 2px 0 0; line-height: 1.5 }
+.sf-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--card-border) }
+.sf-actions button { margin: 0 }
+.sf-spacer { flex: 1 }
+.sf-paste { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--card-border) }
+@media (max-width: 700px) { .sf-grid { grid-template-columns: 1fr } }
 .banner-info { border-left: 4px solid var(--primary-blue) } .banner-info div { margin: 3px 0 }
 .status.good { border-left: 4px solid #34a853 } .status.bad { border-left: 4px solid #fbbc04 }
 

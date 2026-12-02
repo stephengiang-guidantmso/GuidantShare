@@ -213,8 +213,8 @@ Start FileSync, then the API; create the superadmin, connect ShareFile, and set 
 | Symptom | Cause | Fix |
 |---|---|---|
 | "ShareFile is disconnected. Ask a SuperAdmin to reconnect." | No refresh token, or ShareFile rejected it | Settings → Reconnect |
-| Connect returns to Settings with "connection failed" | Wrong redirect URI or the approval timed out (10 minutes) | Make the redirect URI match the ShareFile app exactly, try again |
-| "ShareFile rejected the request (400)" when finishing | Bad or already-used code | Start the connect again and paste the new code |
+| Connect returns to Settings with "connection failed" | The ShareFile app's redirect URI is not exactly the site's callback address (shown in Settings), or the approval timed out (10 minutes) | Register `https://guidantshare.guidantmso.com/api/sharefile/callback` on the ShareFile app exactly, try again |
+| "ShareFile rejected the request (400)" when finishing | Bad or already-used code | Start the connect again |
 | A plan is missing or wrong on the home page | The FileSync job has no *Website Health Plan*, is disabled, or has no ShareFile folder id | Open FileSync, fix the job; the yellow warning on that page lists problems. Changes show within about a minute |
 | Users see "may be out of date" / admins see "FileSync can't be reached" | FileSync is down, or `FileSync:ApiKey` does not match FileSync's `Api:Key` | Check the FileSync service and the key (a `401` in the log means a mismatch) |
 | Users get "unavailable" with no plans | FileSync has been unreachable since the website started | Start FileSync, then reload |

@@ -160,20 +160,16 @@ If you suspect credentials are exposed: disconnect ShareFile in Settings, rotate
 
 ### Registering the ShareFile app
 
-In ShareFile, create an API application (OAuth 2.0 authorization code). You will get a client ID and client secret and choose a redirect URI. In GuidantShare Settings save:
+In ShareFile, create an API application (OAuth 2.0 authorization code). You will get a client ID and client secret and choose a redirect URI: register this site's own `https://<your-host>/api/sharefile/callback`. In GuidantShare Settings save:
 
-- **Subdomain**: the part before `.sharefile.com` (stored lower-cased)
+- **Subdomain**: the part before `.sharefile.com`. Not entered: it is the `ShareFile:Subdomain` setting (default `guidantmso`), lower-cased and saved automatically with each connect
 - **Client ID** and **Client secret**
-- **Redirect URI**: exactly what is registered on the ShareFile app
 
-Two redirect styles work:
-
-1. `https://<your-host>/api/sharefile/callback`. One-click: after you approve, ShareFile sends the browser back to the app, which finishes the connection and returns you to Settings.
-2. `https://secure.sharefile.com/oauth/oauthcomplete.aspx`. ShareFile shows a page with a code; paste the code or the full address into *Finish connecting*.
+The redirect address is not entered: it is always `<Email:PublicBaseUrl>/api/sharefile/callback`, saved automatically each time you connect. After you approve, ShareFile sends the browser back to the app, which finishes the connection and returns you to Settings. (The `POST /api/sharefile/exchange` call, which takes a pasted code, is still there but the screen no longer uses it.)
 
 ### Connecting
 
-1. *Connect to ShareFile* builds `https://{sub}.sharefile.com/oauth/authorize?response_type=code&client_id=...&redirect_uri=...&state=...`. The `state` value is random, single-use and valid for 10 minutes.
+1. *Save and connect* (after saving the settings) or *Reconnect* (saved settings only) builds `https://{sub}.sharefile.com/oauth/authorize?response_type=code&client_id=...&redirect_uri=...&state=...`. The `state` value is random, single-use and valid for 10 minutes.
 2. You sign in with the owner account and approve.
 3. The app exchanges the code at `https://{sub}.sharefile.com/oauth/token` (`grant_type=authorization_code`) and stores the **refresh token** encrypted, plus who connected and when.
 

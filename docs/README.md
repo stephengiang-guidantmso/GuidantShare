@@ -94,7 +94,7 @@ See the [Glossary](README.md#glossary). The most important: a **plan** is one ca
 
 - .NET 10 SDK (the project expects `dotnet` on the `PATH` or in `~/.dotnet`)
 - Node.js and npm (for the web UI)
-- A ShareFile account you can authorize an API app on (client ID, client secret, subdomain)
+- A ShareFile account you can authorize an API app on (client ID, client secret; the account is the `ShareFile:Subdomain` setting, `guidantmso`)
 
 ### Build and run on a developer machine
 
@@ -118,8 +118,8 @@ scripts/system.sh --start
    ```
    Without `--password` it prints a one-time set-password link (valid 72 hours). With `--password` the account is created directly.
 2. **Sign in** at http://localhost:5080 and open **Settings**.
-3. **Save the ShareFile app settings** (section 1): subdomain (the part before `.sharefile.com`), client ID, client secret, and the redirect URI registered on the ShareFile app.
-4. **Connect** (section 2): click *Connect to ShareFile* and sign in as the owner account. If your registered redirect URI is ShareFile's generic `oauthcomplete.aspx` page, paste the code (or the whole address containing `code=`) into the box and click *Finish connecting*.
+3. **Fill in the ShareFile app settings** in the ShareFile connection box: client ID and client secret. Register the redirect address the box shows (`<host>/api/sharefile/callback`) on the ShareFile app.
+4. **Save and connect:** click *Save and connect* and sign in as the owner account. (Later, *Reconnect* signs in again with the saved settings.)
 5. **Set up the plans in FileSync.** On each FileSync job set *Website Health Plan* and *Website Folder Name* and enable it. See [Plans and folders](admin-guide.md#plans-and-folders). GuidantShare needs FileSync running (`FileSync:BaseUrl`, `FileSync:ApiKey`); for a development machine without FileSync data see the mock setup in [Development](development.md#development).
 6. **Invite users** from the Users page.
 

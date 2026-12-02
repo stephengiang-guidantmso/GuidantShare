@@ -331,24 +331,30 @@ public static class EndpointsExt
         });
 
         // ---------- ShareFile connection (SuperAdmin): GuidantShare's own connection, separate from FileSync's
-        admin.MapGet("/sharefile/status", async (IShareFileService sf) => await sf.GetStatusAsync());
-        admin.MapPost("/sharefile/settings", async (SfSettingsReq r, IShareFileService sf) =>
+        // The ShareFile subdomain and the redirect address are not entered in the screen: the subdomain comes from configuration
+        // (ShareFile:Subdomain, default guidantmso) and the redirect address is always this site's own callback (its public address + /api/sharefile/callback),
+        // so it can never be mistyped. It must be registered exactly like that on the ShareFile app.
+        admin.MapGet("/sharefile/status", async (IShareFileService sf, EmailOptions o) => (await sf.GetStatusAsync()) with { RedirectUri = RedirectFor(o) });
+        admin.MapPost("/sharefile/settings", async (SfSettingsReq r, IShareFileService sf, EmailOptions o, IConfiguration cfg) =>
         {
-            if (string.IsNullOrWhiteSpace(r.Subdomain) || string.IsNullOrWhiteSpace(r.ClientId)) return Results.BadRequest(new { error = "Subdomain and client id are required." });
+            if (string.IsNullOrWhiteSpace(r.ClientId)) return Results.BadRequest(new { error = "Client ID is required." });
             var st = await sf.GetStatusAsync();
             if (!st.Configured && string.IsNullOrWhiteSpace(r.ClientSecret)) return Results.BadRequest(new { error = "Client secret is required the first time." });
-            await sf.SaveAppSettingsAsync(r.Subdomain, r.ClientId, r.ClientSecret, r.RedirectUri);
-            return Results.Ok(await sf.GetStatusAsync());
+            await sf.SaveAppSettingsAsync(SubdomainFor(cfg), r.ClientId, r.ClientSecret, RedirectFor(o));
+            return Results.Ok((await sf.GetStatusAsync()) with { RedirectUri = RedirectFor(o) });
         });
-        admin.MapPost("/sharefile/connect", async (IShareFileService sf, HttpContext ctx) =>
+        admin.MapPost("/sharefile/connect", async (IShareFileService sf, EmailOptions o, IConfiguration cfg, HttpContext ctx) =>
         {
+            // Also used by "Reconnect" (saved settings only): make sure the saved redirect address is the current one, whatever an older version stored
+            var current = await sf.GetStatusAsync();
+            if (current.Configured) await sf.SaveAppSettingsAsync(SubdomainFor(cfg), current.ClientId!, null, RedirectFor(o));
             var state = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
             foreach (var k in OAuthStates.Where(x => x.Value < DateTime.UtcNow).Select(x => x.Key).ToList()) OAuthStates.TryRemove(k, out _);
             OAuthStates[state] = DateTime.UtcNow.AddMinutes(10);
             try { return Results.Ok(new { url = await sf.BuildAuthorizeUrlAsync(state), state }); }
             catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
         });
-        // Landing page when the registered redirect URI points back at this app.
+        // Where ShareFile sends the browser after approval (the redirect address registered on the ShareFile app).
         admin.MapGet("/sharefile/callback", async (string? code, string? state, string? error, IShareFileService sf, UserManager<AppUser> um, ClaimsPrincipal me) =>
         {
             if (error != null || code == null || state == null || !OAuthStates.TryRemove(state, out var exp) || exp < DateTime.UtcNow)
@@ -580,6 +586,11 @@ public static class EndpointsExt
     }
 
     // ---------- helpers
+    /// <summary>The company's ShareFile account (the part before .sharefile.com). Not entered in the screen: <c>ShareFile:Subdomain</c>, default guidantmso.</summary>
+    private static string SubdomainFor(IConfiguration cfg) => (cfg["ShareFile:Subdomain"] ?? "guidantmso").Trim().ToLowerInvariant();
+
+    private static string RedirectFor(EmailOptions o) => o.PublicBaseUrl.TrimEnd('/') + "/api/sharefile/callback";
+
     private static string JoinPath(string baseP, string rel) => string.IsNullOrEmpty(rel) ? baseP : baseP.TrimEnd('/') + "/" + rel;
 
     private static CatalogPlanDto? FindPlan(CatalogSnapshot s, string planKey) =>

@@ -62,9 +62,9 @@ Invite response: `{ id, email, emailStatus, emailError, inviteLink }`.
 | Route | Body | Notes |
 |---|---|---|
 | `GET /api/sharefile/status` | | `{ configured, connected, subdomain, connectedBy, connectedUtc, error, redirectUri, clientId }` |
-| `POST /api/sharefile/settings` | `{ subdomain, clientId, clientSecret?, redirectUri? }` | Blank secret keeps the saved one |
+| `POST /api/sharefile/settings` | `{ clientId, clientSecret? }` | Blank secret keeps the saved one. The subdomain (`ShareFile:Subdomain`) and the redirect address are set by the server; any `subdomain` or `redirectUri` sent is ignored |
 | `POST /api/sharefile/connect` | | `{ url }` to open in a new tab |
-| `GET /api/sharefile/callback` | `?code&state` | Landing page when the redirect URI points at this app |
+| `GET /api/sharefile/callback` | `?code&state` | Where ShareFile sends the browser after approval (this site's own redirect address) |
 | `POST /api/sharefile/exchange` | `{ code }` | Accepts the bare code or the full address containing `code=` |
 | `POST /api/sharefile/disconnect` | | |
 
@@ -130,6 +130,7 @@ Settings come from, in increasing priority: `src/GuidantShare.Api/appsettings.js
 | `Auth:AllowEmailCode` | `true` | Lets people who have an authenticator app also choose an emailed code. Turn off once everyone has an app (people without one can always use the emailed code to get in and set it up) |
 | `Auth:MaxSessionSeconds` | `43200` (12 hours) | A session ends this long after sign-in however busy it is (it also ends after 60 idle minutes) |
 | `Download:MaxFilesPerDay` | `500` | Files one person can download per day (UTC); more answers `429` |
+| `ShareFile:Subdomain` | `guidantmso` | The company's ShareFile account (the part before `.sharefile.com`). Not entered in Settings |
 | `Upload:AllowedExtensions` | none | Optional comma-separated list (for example `csv,txt`) applied to every upload folder |
 | `FileSync:BaseUrl` | `http://localhost:5000` | FileSync's private API. It must stay on this machine |
 | `FileSync:ApiKey` | none | Must equal FileSync's `Api:Key`. Set it with an environment variable (`FileSync__ApiKey`), never in git |
@@ -152,7 +153,7 @@ Settings come from, in increasing priority: `src/GuidantShare.Api/appsettings.js
 
 ### ShareFile settings are not in these files
 
-The subdomain, client ID, client secret, redirect URI and refresh token are set in the app (Settings) and stored encrypted in the database. See [ShareFile integration](architecture.md#sharefile-integration).
+The client ID, client secret and refresh token are set in the app (Settings; the subdomain is the `ShareFile:Subdomain` setting; the redirect address is always `<Email:PublicBaseUrl>/api/sharefile/callback`) and stored encrypted in the database. See [ShareFile integration](architecture.md#sharefile-integration).
 
 ### Fixed in code
 

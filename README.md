@@ -62,7 +62,7 @@ Test hosts read their settings from environment variables, so the tests run one 
    ```bash
    dotnet run --project src/GuidantShare.Api -- create-superadmin --email you@example.com
    ```
-2. **Connect ShareFile** (Settings, superadmins only): save the subdomain, client ID and client secret (stored encrypted), click **Connect to ShareFile** and sign in as the owner account. This is GuidantShare's own connection; FileSync has a separate one. The redirect URI registered on the ShareFile app must match the one saved here: `<host>/api/sharefile/callback`, or the `oauthcomplete.aspx` URI plus the paste-the-code box.
+2. **Connect ShareFile** (Settings, superadmins only): save the client ID and client secret (stored encrypted; the ShareFile account is the `ShareFile:Subdomain` setting, `guidantmso`), click **Save and connect** and sign in as the owner account (later, **Reconnect** signs in again with the saved settings). This is GuidantShare's own connection; FileSync has a separate one. The redirect URI registered on the ShareFile app must be this site's own callback, `<host>/api/sharefile/callback` (the Settings box shows it; it is built from `Email:PublicBaseUrl` and is not a setting).
 3. **Set up the plans in FileSync:** on each job set *Website Health Plan* and *Website Folder Name*, and enable it. See [Plans and folders](docs/admin-guide.md#plans-and-folders).
 4. **Invite users** from the Users page.
 

@@ -41,8 +41,14 @@ public class FullFlowSystemTests : IDisposable
         Assert.Equal("not_configured", (await admin.Get("/health")).Json.GetProperty("sharefile").GetString());
 
         // 2. saves GuidantShare's own ShareFile app settings, then connects (a wrong code fails first)
-        Assert.Equal(HttpStatusCode.OK, (await admin.Post("/api/sharefile/settings", new { subdomain = "Test", clientId = "cid", clientSecret = "very-secret-value", redirectUri = "https://test.local/cb" })).Status);
-        Assert.False((await admin.Get("/api/sharefile/status")).Json.GetProperty("connected").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await admin.Post("/api/sharefile/settings", new { clientId = "cid", clientSecret = "very-secret-value" })).Status);   // no subdomain or redirect address to enter
+        var status = await admin.Get("/api/sharefile/status");
+        Assert.False(status.Json.GetProperty("connected").GetBoolean());
+        // The redirect address is never a setting: whatever was sent, it is this site's own callback
+        Assert.Equal("http://test.local/api/sharefile/callback", status.Json.GetProperty("redirectUri").GetString());
+        var connect = await admin.Post("/api/sharefile/connect");                    // "Reconnect": saved settings only
+        Assert.StartsWith("https://guidantmso.sharefile.com/oauth/authorize", connect.Json.GetProperty("url").GetString());   // the company's account, from configuration
+        Assert.Contains("redirect_uri=" + Uri.EscapeDataString("http://test.local/api/sharefile/callback"), connect.Json.GetProperty("url").GetString());
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.Post("/api/sharefile/exchange", new { code = "wrong" })).Status);
         Assert.Equal(HttpStatusCode.OK, (await admin.Post("/api/sharefile/exchange", new { code = "good-code" })).Status);
         Assert.Equal("connected", (await admin.Get("/health")).Json.GetProperty("sharefile").GetString());

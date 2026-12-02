@@ -37,20 +37,21 @@ Invite rules: the email must be valid, not already a user, and not already have 
 
 Everyone has a **Settings** tab with a **Security** section (set up or replace the authenticator app, sign out everywhere). Until someone sets up their authenticator app, Settings is the only page they can open. For superadmins Settings also holds **GuidantShare's own ShareFile connection**. (FileSync has a separate connection to the same ShareFile account; connecting one does not affect the other.)
 
-#### 1. ShareFile app settings
+#### ShareFile connection
 
-Save the subdomain, client ID and client secret of the ShareFile API app, and the redirect URI registered on it. The secret is encrypted and never shown again. Leave the secret blank to keep the saved one.
+One box holds the status (a green *Connected* or yellow *Not connected* label with who connected and when), the settings and the buttons. (This is GuidantShare's own connection; FileSync has a separate one.)
 
-Use either:
+Fields: the client ID and client secret of the ShareFile API app. The ShareFile account (the part before `.sharefile.com`, `guidantmso`) is not entered: it comes from the `ShareFile:Subdomain` setting. The secret is encrypted and never shown again. Leave the secret blank to keep the saved one.
 
-- `https://<your-host>/api/sharefile/callback` (one-click connect), or
-- `https://secure.sharefile.com/oauth/oauthcomplete.aspx` and paste the code afterwards.
+The redirect address is not a setting. It is always the site's own address plus `/api/sharefile/callback` (for this site `https://guidantshare.guidantmso.com/api/sharefile/callback`, built from `Email:PublicBaseUrl`), and the box shows it. Register exactly that address as the redirect URI on the ShareFile API app; after you approve, ShareFile sends you straight back here and the connection is made, with nothing to paste.
 
-The value saved here must match what is registered on the ShareFile app exactly.
+Buttons:
 
-#### 2. Connect
+- **Save and connect:** saves the fields above (encrypted), then opens ShareFile in a new tab. Sign in as the **owner account** and approve. Use it the first time and whenever you change a setting.
+- **Reconnect** (shown once settings are saved; labelled *Connect* until it is connected): signs in to ShareFile again with the **saved** settings. It does not read or change the fields, so use it when the connection drops.
+- **Disconnect:** removes the connection; users will see "ShareFile is disconnected".
 
-*Connect to ShareFile* opens ShareFile in a new tab. Sign in as the **owner account** and approve. The app keeps only the refresh token (encrypted). *Reconnect* replaces it; *Disconnect* removes it and users will see "ShareFile is disconnected".
+The app keeps only the refresh token (encrypted).
 
 ### FileSync page
 

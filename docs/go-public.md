@@ -64,7 +64,7 @@ Expect `status ok`, `fileSync ok`, `sharefile connected`, `email ok`. Then in a 
 
 ## 5. ShareFile redirect address
 
-In the ShareFile app registration used by GuidantShare, set the redirect URI to `https://guidantshare.guidantmso.com/api/sharefile/callback`, and save the same value under **Settings**. The existing connection keeps working; this matters the next time you press **Connect**.
+In the ShareFile app registration used by GuidantShare, set the redirect URI to `https://guidantshare.guidantmso.com/api/sharefile/callback`. There is nothing to enter in GuidantShare: the site always uses its own address (shown under the settings fields), so the two cannot disagree. The existing connection keeps working; this matters the next time you press **Save and connect** or **Reconnect**.
 
 ## 6. Before opening to everyone
 
