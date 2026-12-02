@@ -108,6 +108,37 @@ public class TwoFactorIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Someone_without_an_authenticator_app_can_do_nothing_but_set_it_up()
+    {
+        await _app.AddUserAsync("new@test.local", Roles.User);
+        var c = _app.NewClient(); var login = await c.Login("new@test.local");
+        await Verify(c, login, "email", _app.LatestEmailCode());                          // signed in with the emailed code
+
+        foreach (var path in new[] { "/api/plans", "/api/plans/x/folders/y/files", "/api/plans/x/folders/y/files/z/download", "/api/uploads/1" })
+        {
+            var r = await c.Get(path);
+            Assert.Equal(HttpStatusCode.Forbidden, r.Status); Assert.Equal("two_factor_setup_required", r.Json.GetProperty("code").GetString());
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.Post("/api/plans/x/folders/y/uploads")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await c.Get("/api/auth/me")).Status);            // what the setup screen needs still works
+
+        var setup = await c.Post("/api/auth/2fa/setup", new { password = TestApp.Password });
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.Get("/api/plans")).Status);        // still locked until the first code is accepted
+        Assert.Equal(HttpStatusCode.OK, (await c.Post("/api/auth/2fa/confirm", new { code = Totp.Code(setup.Json.GetProperty("key").GetString()!) })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await c.Get("/api/plans")).Status);               // now everything works
+    }
+
+    [Fact]
+    public async Task An_administrator_without_an_authenticator_app_is_locked_out_of_admin_calls_too()
+    {
+        await _app.AddUserAsync("admin@test.local", Roles.SuperAdmin);
+        var c = _app.NewClient(); var login = await c.Login("admin@test.local");
+        await Verify(c, login, "email", _app.LatestEmailCode());
+        foreach (var path in new[] { "/api/users", "/api/filesync/workflows", "/api/sharefile/status", "/api/audit" })
+            Assert.Equal(HttpStatusCode.Forbidden, (await c.Get(path)).Status);
+    }
+
+    [Fact]
     public async Task The_authenticator_code_completes_the_sign_in()
     {
         var c = await SignedInAsync("a@test.local");

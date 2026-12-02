@@ -7,7 +7,6 @@ import Plan from './pages/Plan'
 import Files from './pages/Files'
 import Users from './pages/Users'
 import Settings from './pages/Settings'
-import Security from './pages/Security'
 
 // The FileSync screens are only for SuperAdmins, so normal users never download them
 const FileSyncPage = lazy(() => import('./filesync/FileSyncPage'))
@@ -22,6 +21,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const [health, setHealth] = useState<any>(null)
   const [waiting, setWaiting] = useState(0)   // people waiting for a password reset
   const isAdmin = me?.role === 'SuperAdmin'
+  const needsSetup = !!me?.twoFactorRequired && !me.twoFactor      // must set up the authenticator app first: no other pages
   const loc = useLocation()
   useEffect(() => {
     if (!isAdmin) return
@@ -42,22 +42,18 @@ function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </Link>
         <div className="nav-actions">
-          <NavLink to="/" end className="nav-btn">Health Plans</NavLink>
-          {isAdmin && <NavLink to="/admin/filesync" className="nav-btn">FileSync</NavLink>}
-          {isAdmin && <NavLink to="/admin/users" className="nav-btn">Users</NavLink>}
-          {isAdmin && <NavLink to="/admin/settings" className="nav-btn">Settings</NavLink>}
-          <NavLink to="/security" className="nav-btn">Security</NavLink>
+          {!needsSetup && <NavLink to="/" end className="nav-btn">Health Plans</NavLink>}
+          {isAdmin && !needsSetup && <NavLink to="/admin/filesync" className="nav-btn">FileSync</NavLink>}
+          {isAdmin && !needsSetup && <NavLink to="/admin/users" className="nav-btn">Users</NavLink>}
+          <NavLink to="/settings" className="nav-btn">Settings</NavLink>
           <button className="nav-btn" onClick={async () => { await api('/api/auth/logout', { method: 'POST' }); setMe(null); nav('/login') }}>Log out</button>
         </div>
       </nav>
-      {me?.twoFactorRequired && !me.twoFactor && (
-        <div className="banner warn">Set up your authenticator app for safer sign-in. <Link to="/security">Set it up</Link></div>
-      )}
-      {isAdmin && waiting > 0 && (
+      {isAdmin && !needsSetup && waiting > 0 && (
         <div className="banner warn">{waiting === 1 ? '1 person is' : `${waiting} people are`} waiting for a password reset. <Link to="/admin/users">Open Users</Link></div>
       )}
-      {isAdmin && health?.sharefile !== 'connected' && (
-        <div className="banner warn">ShareFile is not connected. <Link to="/admin/settings">Connect ShareFile</Link> so the team can see and send files.</div>
+      {isAdmin && !needsSetup && health?.sharefile !== 'connected' && (
+        <div className="banner warn">ShareFile is not connected. <Link to="/settings">Connect ShareFile</Link> so the team can see and send files.</div>
       )}
       {isAdmin && health?.email === 'misconfigured' && <div className="banner warn">Invite email is misconfigured. Check the Graph settings.</div>}
       {isAdmin && health?.fileSync === 'unreachable' && <div className="banner warn">FileSync can't be reached. Health plans may be out of date and the FileSync screens won't load.</div>}
@@ -72,8 +68,10 @@ export default function App() {
   useEffect(() => { api<Me>('/api/auth/me').then(setMe).catch(() => setMe(null)).finally(() => setLoading(false)) }, [])
   if (loading) return <div className="center muted">Loading…</div>
 
-  const guard = (el: React.ReactNode, admin = false) =>
-    !me ? <Navigate to="/login" /> : admin && me.role !== 'SuperAdmin' ? <Navigate to="/" /> : <Shell>{el}</Shell>
+  // Until the authenticator app is set up, every page except Settings sends the person there
+  const needsSetup = !!me && !!me.twoFactorRequired && !me.twoFactor
+  const guard = (el: React.ReactNode, admin = false, allowDuringSetup = false) =>
+    !me ? <Navigate to="/login" /> : needsSetup && !allowDuringSetup ? <Navigate to="/settings" /> : admin && me.role !== 'SuperAdmin' ? <Navigate to="/" /> : <Shell>{el}</Shell>
 
   return (
     <Ctx.Provider value={{ me, setMe }}>
@@ -86,10 +84,10 @@ export default function App() {
         <Route path="/plans/:planKey" element={guard(<Plan />)} />
         <Route path="/plans/:planKey/:direction" element={guard(<Plan />)} />
         <Route path="/plans/:planKey/folders/:folderKey" element={guard(<Files />)} />
-        <Route path="/security" element={guard(<Security />)} />
         <Route path="/admin/filesync" element={guard(<Suspense fallback={<p className="muted">Loading…</p>}><FileSyncPage /></Suspense>, true)} />
         <Route path="/admin/users" element={guard(<Users />, true)} />
-        <Route path="/admin/settings" element={guard(<Settings />, true)} />
+        <Route path="/settings" element={guard(<Settings />, false, true)} />
+        <Route path="/admin/settings" element={<Navigate to="/settings" replace />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </Ctx.Provider>

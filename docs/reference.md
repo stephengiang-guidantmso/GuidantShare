@@ -38,17 +38,18 @@ Legend: 🌐 public, 🔑 any signed-in user, 👑 superadmin.
 
 ### Users and invites (👑)
 
+Until a person has set up their authenticator app, every call outside `/api/auth/*` answers `403` with `{ code: "two_factor_setup_required" }`, for administrators too.
+
 | Route | Body | Notes |
 |---|---|---|
 | `GET /api/users` | | `{ users: [...], invites: [...] }` (pending invites only) |
-| `PATCH /api/users/{id}` | `{ isActive?, role? }` | Role is `User` or `SuperAdmin`. You cannot deactivate or demote yourself |
+| `PATCH /api/users/{id}` | `{ isActive?, role?, notify? }` | Role is `User` or `SuperAdmin`. You cannot deactivate or demote yourself. `notify` is the "Email alerts" checkbox: whether this SuperAdmin is emailed when someone needs attention (on by default) |
 | `DELETE /api/users/{id}` | | Removes the account (not yourself). Their upload history is kept |
 | `POST /api/users/{id}/password` | `{ password }` | The admin sets a new password (normal password rules); the user is signed out everywhere |
 | `POST /api/users/{id}/reset-password` | | `{ ok, error, resetLink }` (emails a reset link; closes their open password request when the email was sent) |
 | `POST /api/users/{id}/reset-two-factor` | | Removes their authenticator app and signs them out; they sign in with an emailed code and set it up again |
 | `GET /api/password-requests` | | Open requests: `[ { id, userId, email, requestedUtc, lastRequestedUtc, count } ]` |
 | `POST /api/password-requests/{id}/dismiss` | | Closes a request without doing anything |
-| `POST /api/auth/notify` | `{ notify }` | The signed-in SuperAdmin's own "email me when someone needs attention" setting (on by default) |
 | `GET /api/audit` | | Latest 100 downloads and 100 sign-in events |
 | `POST /api/invites` | `{ email, role, emailOnly?, noEmail? }` | `emailOnly: true` hides the link in the response. `noEmail: true` with `emailOnly: false` creates the invite without sending and returns `inviteLink` |
 | `POST /api/invites/{id}/resend` | | New token, one per minute, up to 20 attempts |

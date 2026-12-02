@@ -1,8 +1,25 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, fmtDate } from '../api'
+import { useMe } from '../App'
+import Security from './Security'
 
+// Settings for everyone: the Security section. Administrators also get the ShareFile connection.
 export default function Settings() {
+  const { me } = useMe()
+  const isAdmin = me?.role === 'SuperAdmin'
+  const forced = !!me?.twoFactorRequired && !me.twoFactor      // setting up the authenticator app comes first
+  return (
+    <>
+      <h1>Settings</h1>
+      {forced && <Security />}
+      {isAdmin && <ShareFileSettings />}
+      {!forced && <Security />}
+    </>
+  )
+}
+
+function ShareFileSettings() {
   const [sp] = useSearchParams()
   const [st, setSt] = useState<any>(null); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [f, setF] = useState({ subdomain: '', clientId: '', clientSecret: '', redirectUri: '' })
@@ -18,7 +35,6 @@ export default function Settings() {
 
   return (
     <>
-      <h1>Settings</h1>
       <h2>ShareFile connection</h2>
       <div className={`card status ${st.connected ? 'good' : 'bad'}`}>
         {st.connected ? <>✅ Connected as the owner's ShareFile account on <b>{st.subdomain}.sharefile.com</b>. Connected by {st.connectedBy} on {fmtDate(st.connectedUtc)}. This is GuidantShare's own connection; FileSync has a separate one.</>

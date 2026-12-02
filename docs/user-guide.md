@@ -8,9 +8,9 @@ For people who send or receive health-plan files.
 2. Sign in with your email and password, then enter a 6-digit code (two-step sign-in, for everyone):
    - **Authenticator app** is the default. Open the app on your phone and enter the code it shows for GuidantShare.
    - **Try another way** offers the two choices: the authenticator app, or **Email me a code** (a code is emailed to your address; it works for a few minutes).
-   - The first time, there is no app yet, so you get an emailed code. After you sign in, the **Security** page (top menu) sets up the app: confirm your password, scan the QR code with Microsoft Authenticator, Google Authenticator or similar, and enter the first code.
-   - Lost your phone? Sign in with an emailed code and replace the app on the Security page, or ask an administrator to reset your two-step.
-   - **Remember me on this device for 14 days** (ticked by default): that browser then only asks for your password for 14 days. Untick it on a shared computer. Changing your password, an administrator resetting your password or two-step, or **Sign out everywhere** on the Security page makes every browser ask for a code again.
+   - The first time, there is no app yet, so you get an emailed code. After you sign in you are taken to **Settings** and **must set up the authenticator app before you can use anything else** (this also applies to everyone the day the feature is switched on): confirm your password, scan the QR code with Microsoft Authenticator, Google Authenticator or similar, and enter the first code.
+   - Lost your phone? Sign in with an emailed code and replace the app under Settings → Security, or ask an administrator to reset your two-step.
+   - **Remember me on this device for 14 days** (ticked by default): that browser then only asks for your password for 14 days. Untick it on a shared computer. Changing your password, an administrator resetting your password or two-step, or **Sign out everywhere** under Settings → Security makes every browser ask for a code again.
 3. You are signed out after 60 minutes of no activity, and after 12 hours however busy you are.
 4. After 5 wrong passwords or codes the account is locked for 15 minutes.
 5. Forgot your password? Use *Forgot password* on the sign-in page. It asks an administrator to reset your password; they send you a reset link by email, so it can take a little while and you do not need to ask again. (The page always answers the same way so it never reveals who has an account.)

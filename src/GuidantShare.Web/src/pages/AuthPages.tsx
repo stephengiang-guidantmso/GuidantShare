@@ -14,8 +14,8 @@ export function Login() {
   const { setMe } = useMe(); const nav = useNavigate()
   const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [err, setErr] = useState('')
   const [step, setStep] = useState<CodeStep | null>(null); const [code, setCode] = useState(''); const [remember, setRemember] = useState(true); const [other, setOther] = useState(false); const [note, setNote] = useState('')
-  // Signed in: people who haven't set up the authenticator app yet are taken straight to the page that does it
-  const finish = (me: any) => { setMe(me); nav(me.twoFactorRequired && !me.twoFactor ? '/security' : '/') }
+  // Signed in: people who haven't set up the authenticator app yet are taken straight to Settings, where they must do it before anything else
+  const finish = (me: any) => { setMe(me); nav(me.twoFactorRequired && !me.twoFactor ? '/settings' : '/') }
 
   const emailedNote = (sent: boolean, to: string) => sent ? `We emailed a 6-digit code to ${to}. It can take a minute to arrive.` : `A code was emailed to ${to} a moment ago. Check your inbox.`
 

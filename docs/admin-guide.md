@@ -1,6 +1,6 @@
 # Admin guide
 
-For superadmins. Only superadmins see **FileSync**, **Users** and **Settings**.
+For superadmins. Only superadmins see **FileSync** and **Users**, and the ShareFile connection under **Settings** (everyone has Settings, which holds their own Security section).
 
 ### Users page
 
@@ -18,7 +18,7 @@ Invite rules: the email must be valid, not already a user, and not already have 
 - **Role:** change between User and SuperAdmin.
 - **Deactivate:** blocks sign-in, and the app treats the account as signed out from then on. Reactivate any time.
 - **Change password:** you type a new password for the person (the usual password rules apply). They are signed out everywhere; tell them the new password yourself.
-- **Password reset requests:** when someone uses *Forgot password*, nothing is emailed to them. They appear here (and a yellow banner on every admin page counts them), and the administrators who have **Email me when someone needs attention** on (Security page, on by default) get an email saying who is waiting. Press **Send reset link** (emails them a link and shows it to you) or **Change password**; either closes the request. **Dismiss** closes it without doing anything. Asking again while waiting only raises the count; it does not email anyone again.
+- **Password reset requests:** when someone uses *Forgot password*, nothing is emailed to them. They appear here (and a yellow banner on every admin page counts them), and the administrators with **Email alerts** ticked in the Users table (on by default for every superadmin; you can tick or untick it for any superadmin) get an email saying who is waiting. Press **Send reset link** (emails them a link and shows it to you) or **Change password**; either closes the request. **Dismiss** closes it without doing anything. Asking again while waiting only raises the count; it does not email anyone again.
 - **Send reset link:** emails a reset link and also shows it to you.
 - **Two-step column:** shows whether the person has set up an authenticator app or still signs in with emailed codes only.
 - **Reset two-step:** for someone who lost their phone. It removes their authenticator app and signs them out; at their next sign-in they use an emailed code and set the app up again. If it is *you* who lost both your phone and your email, run `GuidantShare.Api.exe reset-two-factor --email you@guidantmso.com` on the server.
@@ -35,7 +35,7 @@ Invite rules: the email must be valid, not already a user, and not already have 
 
 ### Settings page
 
-Settings holds **GuidantShare's own ShareFile connection**. (FileSync has a separate connection to the same ShareFile account; connecting one does not affect the other.)
+Everyone has a **Settings** tab with a **Security** section (set up or replace the authenticator app, sign out everywhere). Until someone sets up their authenticator app, Settings is the only page they can open. For superadmins Settings also holds **GuidantShare's own ShareFile connection**. (FileSync has a separate connection to the same ShareFile account; connecting one does not affect the other.)
 
 #### 1. ShareFile app settings
 

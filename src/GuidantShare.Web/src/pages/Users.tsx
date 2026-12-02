@@ -54,10 +54,14 @@ export default function Users() {
         </tbody></table></>}
 
       <h2>Users</h2>
-      <table><thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Two-step</th><th>Last login</th><th></th></tr></thead><tbody>
+      <table><thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Two-step</th><th title="Email this administrator when someone needs attention (for example a password reset request)">Email alerts</th><th>Last login</th><th></th></tr></thead><tbody>
         {d.users.map((u: any) => <tr key={u.id}><td>{u.email}</td>
           <td><select value={u.role} disabled={u.id === me?.id} onChange={e => run(() => api(`/api/users/${u.id}`, { method: 'PATCH', body: { role: e.target.value } }))}><option>User</option><option>SuperAdmin</option></select></td>
-          <td>{u.isActive ? 'Active' : 'Deactivated'}</td><td>{u.twoFactor ? 'Authenticator app' : 'Emailed code only'}</td><td>{fmtDate(u.lastLoginUtc)}</td>
+          <td>{u.isActive ? 'Active' : 'Deactivated'}</td><td>{u.twoFactor ? 'Authenticator app' : 'Not set up yet'}</td>
+          <td>{u.role === 'SuperAdmin'
+            ? <input type="checkbox" style={{ width: 'auto', margin: 0 }} checked={u.notify !== false} title="Email this administrator when someone needs attention" onChange={e => run(() => api(`/api/users/${u.id}`, { method: 'PATCH', body: { notify: e.target.checked } }))} />
+            : <span className="muted">–</span>}</td>
+          <td>{fmtDate(u.lastLoginUtc)}</td>
           <td>{u.id !== me?.id && <button onClick={() => run(() => api(`/api/users/${u.id}`, { method: 'PATCH', body: { isActive: !u.isActive } }))}>{u.isActive ? 'Deactivate' : 'Reactivate'}</button>}{' '}
             <button onClick={() => setPwFor({ id: u.id, email: u.email })}>Change password</button>{' '}
             <button onClick={() => { if (confirm(`Reset two-step for ${u.email}? They will sign in with an emailed code and set up their authenticator app again.`)) run(async () => { await api(`/api/users/${u.id}/reset-two-factor`, { method: 'POST' }); setMsg({ ok: true, text: `Two-step reset for ${u.email}.` }) }) }}>Reset two-step</button>{' '}

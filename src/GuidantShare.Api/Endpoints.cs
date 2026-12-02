@@ -13,7 +13,7 @@ namespace GuidantShare.Api;
 public record LoginReq(string Email, string Password);
 public record AcceptReq(string Token, string Password);
 public record InviteReq(string Email, string Role, bool? EmailOnly, bool? NoEmail);
-public record UserPatch(bool? IsActive, string? Role);
+public record UserPatch(bool? IsActive, string? Role, bool? Notify);
 public record ForgotReq(string Email);
 public record ResetReq(string Email, string Token, string Password);
 public record SetPasswordReq(string? Password);
@@ -21,7 +21,6 @@ public record SfSettingsReq(string Subdomain, string ClientId, string? ClientSec
 public record SfCodeReq(string Code);
 public record TwoFaPendingReq(string? PendingToken);
 public record TwoFaVerifyReq(string? PendingToken, string? Method, string? Code, bool? Remember);
-public record NotifyReq(bool Notify);
 public record TwoFaSetupReq(string? Password);
 public record TwoFaConfirmReq(string? Code);
 
@@ -216,7 +215,7 @@ public static class EndpointsExt
         {
             var list = new List<object>();
             foreach (var u in await um.Users.OrderBy(x => x.Email).ToListAsync())
-                list.Add(new { id = u.Id, email = u.Email, role = (await um.GetRolesAsync(u)).FirstOrDefault() ?? Roles.User, isActive = u.IsActive, createdUtc = u.CreatedUtc, lastLoginUtc = u.LastLoginUtc, twoFactor = u.TwoFactorEnabled });
+                list.Add(new { id = u.Id, email = u.Email, role = (await um.GetRolesAsync(u)).FirstOrDefault() ?? Roles.User, isActive = u.IsActive, createdUtc = u.CreatedUtc, lastLoginUtc = u.LastLoginUtc, twoFactor = u.TwoFactorEnabled, notify = u.NotifyOnRequests });
             var now = DateTime.UtcNow;
             var invites = await db.Invites.Where(i => i.AcceptedUtc == null && i.RevokedUtc == null).OrderByDescending(i => i.CreatedUtc)
                 .Select(i => new { id = i.InviteId, email = i.Email, role = i.Role, emailStatus = i.EmailStatus.ToString(), lastEmailError = i.LastEmailError, createdUtc = i.CreatedUtc, expiresUtc = i.ExpiresUtc, expired = i.ExpiresUtc < now }).ToListAsync();
@@ -237,6 +236,8 @@ public static class EndpointsExt
                 await um.AddToRoleAsync(u, p.Role);
             }
             if (p.IsActive is not null) { u.IsActive = p.IsActive.Value; await um.UpdateAsync(u); await um.UpdateSecurityStampAsync(u); }
+            // "Email this administrator when someone needs attention"
+            if (p.Notify is not null) { u.NotifyOnRequests = p.Notify.Value; await um.UpdateAsync(u); }
             return Results.Ok(new { ok = true });
         });
 
@@ -288,15 +289,6 @@ public static class EndpointsExt
             r.ResolvedUtc = DateTime.UtcNow; await db.SaveChangesAsync();
             return Results.Ok(new { ok = true });
         });
-        // "Email me when someone needs attention" (each SuperAdmin chooses for themselves)
-        admin.MapPost("/auth/notify", async (NotifyReq req, UserManager<AppUser> um, ClaimsPrincipal me) =>
-        {
-            var u = await um.GetUserAsync(me);
-            if (u == null) return Results.Unauthorized();
-            u.NotifyOnRequests = req.Notify; await um.UpdateAsync(u);
-            return Results.Ok(new { notify = u.NotifyOnRequests });
-        });
-
         // Recent sign-ins (and failures) and downloads, newest first
         admin.MapGet("/audit", async (AppDbContext db, UserManager<AppUser> um) =>
         {
@@ -360,9 +352,9 @@ public static class EndpointsExt
         admin.MapGet("/sharefile/callback", async (string? code, string? state, string? error, IShareFileService sf, UserManager<AppUser> um, ClaimsPrincipal me) =>
         {
             if (error != null || code == null || state == null || !OAuthStates.TryRemove(state, out var exp) || exp < DateTime.UtcNow)
-                return Results.Redirect("/admin/settings?result=failed");
-            try { await sf.ConnectWithCodeAsync(code, (await um.GetUserAsync(me))?.Email ?? "unknown"); return Results.Redirect("/admin/settings?result=connected"); }
-            catch { return Results.Redirect("/admin/settings?result=failed"); }
+                return Results.Redirect("/settings?result=failed");
+            try { await sf.ConnectWithCodeAsync(code, (await um.GetUserAsync(me))?.Email ?? "unknown"); return Results.Redirect("/settings?result=connected"); }
+            catch { return Results.Redirect("/settings?result=failed"); }
         });
         // Manual fallback: paste the code (or the whole URL ShareFile sent you to).
         admin.MapPost("/sharefile/exchange", async (SfCodeReq r, IShareFileService sf, UserManager<AppUser> um, ClaimsPrincipal me) =>
@@ -616,7 +608,7 @@ public static class EndpointsExt
     };
 
     private static async Task<object> Me(UserManager<AppUser> um, AppUser u, AuthOptions auth) =>
-        new { id = u.Id, email = u.Email, role = (await um.GetRolesAsync(u)).FirstOrDefault() ?? Roles.User, twoFactor = u.TwoFactorEnabled, twoFactorRequired = auth.TwoFactorRequired, notify = u.NotifyOnRequests };
+        new { id = u.Id, email = u.Email, role = (await um.GetRolesAsync(u)).FirstOrDefault() ?? Roles.User, twoFactor = u.TwoFactorEnabled, twoFactorRequired = auth.TwoFactorRequired };
 
     /// <summary>The ways to give the second step for this user, the first being the default shown.</summary>
     private static string[] SignInMethods(AuthOptions auth, bool enrolled) =>

@@ -19,7 +19,7 @@ GuidantShare is an invite-only web app on top of ShareFile for health-plan files
 2. **No passwords for partners, ever.** The app never stores or shows partner SFTP or portal passwords.
 3. **FileSync is the source of the plans.** FileSync (private, on the same machine) syncs partners and ShareFile and holds the jobs. GuidantShare builds the health plans and folders from those jobs through FileSync's API-key-protected localhost API, and offers FileSync's screens to superadmins. It never reads FileSync's database, config or secrets, and FileSync is never exposed to the internet.
 4. **Invite-only.** There is no self sign-up.
-5. **Only superadmins see FileSync, Users and Settings.**
+5. **Only superadmins see FileSync, Users and the ShareFile connection.** Everyone has Settings, with their own Security section.
 6. **Two-step sign-in for everyone.** After the password, a 6-digit code from an authenticator app (the default) or an emailed code ("Try another way"). It cannot be turned off in production.
 
 ## Overview

@@ -24,8 +24,7 @@ public class PasswordRequestIntegrationTests : IAsyncLifetime
     public async Task Asking_files_a_request_and_emails_only_the_administrators_who_want_to_know_not_the_person()
     {
         await _app.AddUserAsync("quiet@test.local", Roles.SuperAdmin);
-        var quiet = _app.NewClient(); await quiet.Login("quiet@test.local");
-        Assert.Equal(HttpStatusCode.OK, (await quiet.Post("/api/auth/notify", new { notify = false })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await _admin.Patch($"/api/users/{IdOf("quiet@test.local")}", new { notify = false })).Status);   // switched off for them in the Users table
 
         var r = await _app.NewClient().Post("/api/auth/forgot-password", new { email = "user@test.local" });
         Assert.Equal(HttpStatusCode.OK, r.Status);
@@ -85,15 +84,19 @@ public class PasswordRequestIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Only_superadmins_see_requests_or_change_the_notify_setting_and_it_is_remembered()
+    public async Task Only_superadmins_see_requests_and_an_admin_turns_alerts_on_or_off_in_the_users_table()
     {
         var user = _app.NewClient(); await user.Login("user@test.local");
         Assert.Equal(HttpStatusCode.Forbidden, (await user.Get("/api/password-requests")).Status);
-        Assert.Equal(HttpStatusCode.Forbidden, (await user.Post("/api/auth/notify", new { notify = false })).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await user.Patch($"/api/users/{IdOf("admin@test.local")}", new { notify = false })).Status);
 
-        Assert.True((await _admin.Get("/api/auth/me")).Json.GetProperty("notify").GetBoolean());   // on by default
-        await _admin.Post("/api/auth/notify", new { notify = false });
-        Assert.False((await _admin.Get("/api/auth/me")).Json.GetProperty("notify").GetBoolean());
+        bool NotifyOf(string email) => _admin.Get("/api/users").Result.Json.GetProperty("users").EnumerateArray().Single(x => x.GetProperty("email").GetString() == email).GetProperty("notify").GetBoolean();
+        Assert.True(NotifyOf("admin@test.local"));                                  // on by default
+        Assert.Equal(HttpStatusCode.OK, (await _admin.Patch($"/api/users/{IdOf("admin@test.local")}", new { notify = false })).Status);   // an admin can switch off their own row
+        Assert.False(NotifyOf("admin@test.local"));
+        await _admin.Patch($"/api/users/{IdOf("admin@test.local")}", new { notify = true });
+        Assert.True(NotifyOf("admin@test.local"));
+        await _admin.Patch($"/api/users/{IdOf("admin@test.local")}", new { notify = false });
         await _app.NewClient().Post("/api/auth/forgot-password", new { email = "user@test.local" });
         Assert.Empty(_app.Email.Sent);                                              // nobody wants emails: it is only on the Users page
         Assert.Single(await Open());

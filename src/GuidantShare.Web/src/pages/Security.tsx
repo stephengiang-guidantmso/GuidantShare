@@ -1,15 +1,17 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { api } from '../api'
 import { useMe } from '../App'
 
-// Set up or replace the authenticator app. Needs the password again, so a borrowed signed-in browser can't swap in someone else's phone.
+// The Security part of the Settings page, for everyone: set up or replace the authenticator app, and sign out everywhere.
+// Setting up needs the password again, so a borrowed signed-in browser can't swap in someone else's phone.
 export default function Security() {
-  const { me, setMe } = useMe()
+  const { me, setMe } = useMe(); const nav = useNavigate()
   const [password, setPassword] = useState(''); const [code, setCode] = useState(''); const [err, setErr] = useState('')
   const [setup, setSetup] = useState<{ key: string; qr: string } | null>(null); const [done, setDone] = useState(false); const [busy, setBusy] = useState(false)
-  const on = !!me?.twoFactor; const isAdmin = me?.role === 'SuperAdmin'
-  const [notifyErr, setNotifyErr] = useState('')
+  const on = !!me?.twoFactor
+  const forced = !!me?.twoFactorRequired && !on        // nothing else works until this is done
 
   const start = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(''); setBusy(true)
@@ -21,22 +23,26 @@ export default function Security() {
 
   const confirm = async (e: React.FormEvent) => {
     e.preventDefault(); setErr('')
-    try { setMe(await api('/api/auth/2fa/confirm', { method: 'POST', body: { code } })); setSetup(null); setDone(true) }
-    catch (x: any) { setErr(x.message) }
+    try {
+      const wasForced = forced
+      setMe(await api('/api/auth/2fa/confirm', { method: 'POST', body: { code } })); setSetup(null); setDone(true)
+      if (wasForced) nav('/')
+    } catch (x: any) { setErr(x.message) }
   }
 
   return (
     <>
-      <h1>Security</h1>
+      <h2>Security</h2>
+      {forced && <div className="banner warn"><b>Set up your authenticator app to continue.</b> GuidantShare needs it for everyone, and nothing else works until it is on.</div>}
       <div className="card">
-        <h2>Authenticator app</h2>
-        <p>{on ? 'On. When you sign in, enter the 6-digit code from your authenticator app.' : 'Not set up yet. Until you set it up, sign-in uses a code emailed to you.'}</p>
+        <h3>Authenticator app</h3>
+        <p>{on ? 'On. When you sign in, enter the 6-digit code from your authenticator app.' : 'Not set up yet.'}</p>
         {done && <div className="banner ok">Your authenticator app is set up. Use it the next time you sign in.</div>}
 
         {!setup && (
           <form onSubmit={start}>
             <label>Confirm your password<input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
-            {on && <p className="muted">Replacing it switches your current app off straight away. If you stop part-way, sign in with an emailed code and set it up again.</p>}
+            {on && <p className="muted">Replacing it switches your current app off straight away, and you will need to finish setting up the new one before you can use the site.</p>}
             {err && <p className="error">{err}</p>}
             <button className="primary" type="submit" disabled={busy}>{on ? 'Replace authenticator app' : 'Set up authenticator app'}</button>
           </form>
@@ -57,21 +63,13 @@ export default function Security() {
         )}
       </div>
 
-      {isAdmin && (
+      {!forced && (
         <div className="card">
-          <h2>Notifications</h2>
-          <label className="check"><input type="checkbox" checked={me?.notify !== false} onChange={async e => {
-            setNotifyErr(''); try { const r = await api('/api/auth/notify', { method: 'POST', body: { notify: e.target.checked } }); if (me) setMe({ ...me, notify: r.notify }) } catch (x: any) { setNotifyErr(x.message) }
-          }} /> Email me when someone needs attention (for example a password reset request)</label>
-          {notifyErr && <p className="error">{notifyErr}</p>}
+          <h3>Sessions</h3>
+          <p>Signed in on a computer you don't trust, or lost a device that was remembered? This signs you out everywhere and makes every browser ask for a code again.</p>
+          <button onClick={async () => { await api('/api/auth/sign-out-everywhere', { method: 'POST' }); setMe(null); location.href = '/login' }}>Sign out everywhere</button>
         </div>
       )}
-
-      <div className="card">
-        <h2>Sessions</h2>
-        <p>Signed in on a computer you don't trust, or lost a device that was remembered? This signs you out everywhere and makes every browser ask for a code again.</p>
-        <button onClick={async () => { await api('/api/auth/sign-out-everywhere', { method: 'POST' }); setMe(null); location.href = '/login' }}>Sign out everywhere</button>
-      </div>
     </>
   )
 }

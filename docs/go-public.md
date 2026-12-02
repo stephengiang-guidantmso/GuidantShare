@@ -80,7 +80,7 @@ Backups are the nightly copies on the VM only (no Azure Backup, by choice). They
 
 Two-step sign-in is built in and always on in production (the API refuses to start with it off). Do these as well:
 
-- [ ] **Your own account first.** Sign in, open **Security** in the top menu and set up your authenticator app. Then invite a test user and check the whole flow, including **Try another way**.
+- [ ] **Your own account first.** Sign in, you are taken to **Settings** and must set up your authenticator app before anything else. Then invite a test user and check the whole flow, including **Try another way**.
 - [ ] **Remote Desktop (port 3389).** In Azure → SFTPSRVR → Network settings, no inbound rule may allow RDP from **Any**. Limit its source to the addresses you really use, or use Azure Bastion. Check from outside: `Test-NetConnection guidantshare.guidantmso.com -Port 3389` must say `False`.
 - [ ] **A ShareFile account just for this site.** GuidantShare connects as the account you signed in with. Create a ShareFile user that can reach only the plan folders (not the owner account), then **Disconnect** and **Connect** again as that user in Settings.
 - [ ] **Windows.** Windows Update on and current, Microsoft Defender real-time protection on, and only the administrators you expect in the local Administrators group.

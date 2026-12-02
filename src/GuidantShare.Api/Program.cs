@@ -164,6 +164,25 @@ app.Use(async (ctx, next) =>
 });
 app.UseRateLimiter();
 app.UseAuthentication();
+// Until someone has set up their authenticator app they can do nothing else. The only calls allowed are the sign-in and setup
+// ones under /api/auth, so signing in with an emailed code gets them to the setup screen and no further. This is enforced here,
+// not just in the screens, so it also covers sessions that were already open when two-step was switched on.
+app.Use(async (ctx, next) =>
+{
+    var auth = ctx.RequestServices.GetRequiredService<AuthOptions>();
+    if (auth.TwoFactorRequired && ctx.User.Identity?.IsAuthenticated == true
+        && ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Path.StartsWithSegments("/api/auth"))
+    {
+        var u = await ctx.RequestServices.GetRequiredService<UserManager<AppUser>>().GetUserAsync(ctx.User);
+        if (u != null && !u.TwoFactorEnabled)
+        {
+            ctx.Response.StatusCode = 403;
+            await ctx.Response.WriteAsJsonAsync(new { error = "Set up your authenticator app to continue.", code = "two_factor_setup_required" });
+            return;
+        }
+    }
+    await next();
+});
 app.UseAuthorization();
 
 // CSRF: every state-changing /api call must carry the antiforgery header token.

@@ -107,5 +107,5 @@ See [Deployment](docs/operations.md#deployment) and the files in `deploy/`: a Ca
 ## Notes
 
 - The schema is created with `EnsureCreated` (no EF migrations yet), so a schema change means a new database or a hand-written `ALTER TABLE`.
-- Only superadmins see FileSync, Users and Settings.
+- Only superadmins see FileSync, Users and the ShareFile connection. Everyone has Settings, which holds their own Security section.
 - The Content-Security-Policy allows Google Fonts; remove it if the server has no internet access.
