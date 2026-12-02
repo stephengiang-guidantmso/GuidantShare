@@ -67,9 +67,6 @@ function ShareFileSettings() {
             <button onClick={() => run(async () => { await api('/api/sharefile/exchange', { method: 'POST', body: { code } }); setCode(''); setMsg({ ok: true, text: 'ShareFile connected for GuidantShare.' }) })}>Finish connecting</button>
           </div></div>}
       </div>
-
-      <h2>Health plans and folders</h2>
-      <p className="muted">These are no longer entered here. They come from the FileSync jobs: set each job's <b>Website Health Plan</b> and <b>Website Folder Name</b> in the <a href="/admin/filesync">FileSync</a> screen.</p>
     </>
   )
 }
